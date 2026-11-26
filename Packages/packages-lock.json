@@ -17,10 +17,11 @@
       "hash": "5acc9d39275db4ba20db9a46aa71003968aefc07"
     },
     "com.lge-ros2.vhacd": {
-      "version": "file:../../unity-vhacd/packages/com.lge-ros2.vhacd",
+      "version": "https://github.com/lge-ros2/unity-vhacd.git?path=/packages/com.lge-ros2.vhacd#upm/v0.1.1",
       "depth": 0,
-      "source": "local",
-      "dependencies": {}
+      "source": "git",
+      "dependencies": {},
+      "hash": "234911e8a46c9eb586489672acca0ae60141aef6"
     },
     "com.unity.2d.sprite": {
       "version": "1.0.0",
