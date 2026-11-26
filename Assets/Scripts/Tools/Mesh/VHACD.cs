@@ -43,6 +43,7 @@ public static class VHACD
 	// Statistics (see ConsumeStatsSummary)
 	private static long _statDecomposed;
 	private static long _statDiskHits;
+	private static long _statConvexSkips;
 	private static long _statMemoryHits;
 	private static long _statJoins;
 	private static long _statFailures;
@@ -119,6 +120,7 @@ public static class VHACD
 	public static void ClearCache()
 	{
 		_resultCache.Clear();
+		_convexMeshes.Clear();
 	}
 
 	// Returns one summary line and resets the counters. Empty string if nothing was processed.
@@ -126,6 +128,7 @@ public static class VHACD
 	{
 		var decomposed = Interlocked.Exchange(ref _statDecomposed, 0);
 		var diskHits = Interlocked.Exchange(ref _statDiskHits, 0);
+		var convexSkips = Interlocked.Exchange(ref _statConvexSkips, 0);
 		var memoryHits = Interlocked.Exchange(ref _statMemoryHits, 0);
 		var joins = Interlocked.Exchange(ref _statJoins, 0);
 		var failures = Interlocked.Exchange(ref _statFailures, 0);
@@ -133,13 +136,25 @@ public static class VHACD
 		var computeMs = Interlocked.Exchange(ref _statComputeMs, 0);
 		var waitMs = Interlocked.Exchange(ref _statWaitMs, 0);
 
-		if (decomposed + diskHits + memoryHits + joins + failures + hulls == 0)
+		if (decomposed + diskHits + convexSkips + memoryHits + joins + failures + hulls == 0)
 		{
 			return string.Empty;
 		}
 
-		return $"decomposed={decomposed}, disk_hits={diskHits}, memory_hits={memoryHits}, inflight_joins={joins}, " +
+		return $"decomposed={decomposed}, disk_hits={diskHits}, convex_skips={convexSkips}, memory_hits={memoryHits}, inflight_joins={joins}, " +
 			$"failures={failures}, hulls={hulls}, native_compute_sum={computeMs}ms, await_wall={waitMs}ms, jobs={MaxConcurrentJobs}";
+	}
+
+	// Meshes already checked for convexity (main thread only).
+	private static readonly Dictionary<Mesh, bool> _convexMeshes = new();
+
+	// A mesh whose volume is within this fraction of its convex hull's volume is used as its own single hull.
+	// Authored collision meshes are often already convex (ratio 0.999-1.001); real concavities are far below.
+	private const double ConvexVolumeTolerance = 0.01;
+
+	private static bool IsConvex(Vector3[] verts, int[] tris)
+	{
+		return Vhacd.TryGetConvexity(verts, tris, out var ratio) && Math.Abs(1.0 - ratio) <= ConvexVolumeTolerance;
 	}
 
 	private static MeshCollider AddMeshCollider(this GameObject targetObject, Mesh mesh)
@@ -247,24 +262,44 @@ public static class VHACD
 			Debug.LogFormat($"Apply VHACD({meshFilter.gameObject.name}::{meshFilter.name}::{mesh.name}) -> {mesh.vertexCount}");
 #endif
 #endif
-			entry.Decompose = true;
-
 			if (_resultCache.ContainsKey(mesh))
 			{
+				entry.Decompose = true;
 				Interlocked.Increment(ref _statMemoryHits);
 			}
 			else if (_inFlight.TryGetValue(mesh, out var running))
 			{
+				entry.Decompose = true;
 				Interlocked.Increment(ref _statJoins);
 				entry.Task = running;
+			}
+			else if (_convexMeshes.TryGetValue(mesh, out var knownConvex) && knownConvex)
+			{
+				// Already convex: the mesh itself is its single hull, no decomposition needed.
+				Interlocked.Increment(ref _statConvexSkips);
 			}
 			else
 			{
 				// Mesh access is main-thread only, so read the arrays here.
 				var verts = mesh.vertices;
 				var tris = mesh.triangles;
-				entry.Task = StartDecompose(verts, tris, Params, GetDiskCache(), mesh.name);
-				_inFlight[mesh] = entry.Task;
+
+				if (!_convexMeshes.TryGetValue(mesh, out var isConvex))
+				{
+					isConvex = IsConvex(verts, tris);
+					_convexMeshes[mesh] = isConvex;
+				}
+
+				if (isConvex)
+				{
+					Interlocked.Increment(ref _statConvexSkips);
+				}
+				else
+				{
+					entry.Decompose = true;
+					entry.Task = StartDecompose(verts, tris, Params, GetDiskCache(), mesh.name);
+					_inFlight[mesh] = entry.Task;
+				}
 			}
 		}
 
