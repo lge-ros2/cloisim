@@ -24,7 +24,7 @@ namespace SDFormat
 				SetShadowMode();
 			}
 
-			private void SetShadowMode()
+			public void SetShadowMode()
 			{
 				var shadowCastingMode = isCastingShadow ? UE.Rendering.ShadowCastingMode.On : UE.Rendering.ShadowCastingMode.Off;
 

@@ -232,6 +232,11 @@ public partial class URTSensorManager : MonoBehaviour
 	// to ensure the GPU has finished any previous traces against it (from whenever
 	// IT was active).
 	private static readonly bool s_graphicsFenceSupported = SystemInfo.supportsGraphicsFence;
+
+	// GraphicsFences only in play mode. In edit mode (EditMode tests) nothing is being rendered, and on Vulkan a
+	// fence created then is recorded into a command buffer that may not exist, which crashed the editor's
+	// GfxDevice worker (vk::CommandBuffer::QueueEvent). The frame-count fallback is used instead.
+	private static bool UseGraphicsFence => s_graphicsFenceSupported && Application.isPlaying;
 	private readonly GraphicsFence[] _traceFences = new GraphicsFence[2];
 	private readonly bool[] _hasTraceFence = new bool[2];
 	// No-fence fallback: frame number of the most recent trace against that index.
@@ -731,7 +736,7 @@ public partial class URTSensorManager : MonoBehaviour
 	/// </summary>
 	private bool IsPriorTraceConsumed(int idx)
 	{
-		if (s_graphicsFenceSupported)
+		if (UseGraphicsFence)
 			return !_hasTraceFence[idx] || _traceFences[idx].passed;
 
 		var prevFrame = _frameOfLastTrace[idx];
@@ -755,7 +760,7 @@ public partial class URTSensorManager : MonoBehaviour
 	/// </summary>
 	private bool IsBuildConsumed(int idx)
 	{
-		if (s_graphicsFenceSupported)
+		if (UseGraphicsFence)
 			return _hasBuildFence[idx] && _buildFences[idx].passed;
 
 		var builtFrame = _frameOfLastBuildForStruct[idx];
@@ -874,7 +879,7 @@ public partial class URTSensorManager : MonoBehaviour
 
 		GraphicsFence fence = default;
 		var hasFence = false;
-		if (s_graphicsFenceSupported)
+		if (UseGraphicsFence)
 		{
 			fence = Graphics.CreateGraphicsFence(
 				GraphicsFenceType.CPUSynchronisation, SynchronisationStageFlags.AllGPUOperations);
@@ -926,7 +931,7 @@ public partial class URTSensorManager : MonoBehaviour
 
 		GraphicsFence fence = default;
 		var hasFence = false;
-		if (s_graphicsFenceSupported)
+		if (UseGraphicsFence)
 		{
 			fence = Graphics.CreateGraphicsFence(
 				GraphicsFenceType.CPUSynchronisation, SynchronisationStageFlags.AllGPUOperations);
@@ -1043,7 +1048,7 @@ public partial class URTSensorManager : MonoBehaviour
 		// captured earlier): EnsureBVHReady runs at most once per frame and any
 		// swap it performs has already happened by this point, so this is exactly
 		// the index that was actually traced this frame.
-		if (_pendingFenceNeeded && s_graphicsFenceSupported)
+		if (_pendingFenceNeeded && UseGraphicsFence)
 		{
 			var idx = _activeIndex;
 			_traceFences[idx] = Graphics.CreateGraphicsFence(
@@ -1057,7 +1062,7 @@ public partial class URTSensorManager : MonoBehaviour
 		// actually completed before that index becomes active. A swap never happens
 		// in the same call as a new Build() recording (see EnsureBVHReady), so
 		// 1-_activeIndex here is unambiguously the index that was just built.
-		if (_pendingBuildFenceNeeded && s_graphicsFenceSupported)
+		if (_pendingBuildFenceNeeded && UseGraphicsFence)
 		{
 			var idx = 1 - _activeIndex;
 			_buildFences[idx] = Graphics.CreateGraphicsFence(
@@ -1164,7 +1169,7 @@ public partial class URTSensorManager : MonoBehaviour
 			// so the call — and the whole main thread — would hang forever. The fence cannot be
 			// timed out either, but we CAN decline to enter the blocking drain: if the fence does
 			// not pass within the deadline we treat the GPU as lost and skip WaitAllRequests().
-			if (s_graphicsFenceSupported)
+			if (UseGraphicsFence)
 			{
 				var fence = Graphics.CreateGraphicsFence(
 					GraphicsFenceType.CPUSynchronisation, SynchronisationStageFlags.AllGPUOperations);

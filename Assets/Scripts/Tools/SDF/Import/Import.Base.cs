@@ -168,7 +168,78 @@ namespace SDFormat
 				}
 			}
 
+			// Lists every mesh file the import will load, in import order
+			// (per link: visuals then collisions; nested models after the links), for parallel pre-parsing.
+			private static void CollectMeshReferences(Geometry geometry, List<(string uri, string subMesh)> result)
+			{
+				if (geometry != null && geometry.Type == GeometryType.Mesh && geometry.MeshShape != null)
+				{
+					result.Add((geometry.MeshShape.Uri, geometry.MeshShape.Submesh));
+				}
+			}
+
+			private static void CollectMeshReferences(Model model, List<(string uri, string subMesh)> result)
+			{
+				if (model == null)
+				{
+					return;
+				}
+
+				foreach (var link in model.Links)
+				{
+					foreach (var visual in link.Visuals)
+					{
+						CollectMeshReferences(visual.Geom, result);
+					}
+
+					foreach (var collision in link.Collisions)
+					{
+						CollectMeshReferences(collision.Geom, result);
+					}
+				}
+
+				foreach (var nestedModel in model.Models)
+				{
+					CollectMeshReferences(nestedModel, result);
+				}
+			}
+
 			public IEnumerator Start(World world)
+			{
+				var meshes = new List<(string uri, string subMesh)>();
+				foreach (var model in world.Models)
+				{
+					CollectMeshReferences(model, meshes);
+				}
+
+				MeshLoader.BeginPrefetch(meshes);
+				try
+				{
+					yield return LoadFrameBudget.RunInline(StartWorld(world));
+				}
+				finally
+				{
+					MeshLoader.EndPrefetch();
+				}
+			}
+
+			public IEnumerator Start(Model model, Action<object> onCreatedRoot = null)
+			{
+				var meshes = new List<(string uri, string subMesh)>();
+				CollectMeshReferences(model, meshes);
+
+				MeshLoader.BeginPrefetch(meshes);
+				try
+				{
+					yield return LoadFrameBudget.RunInline(StartModel(model, onCreatedRoot));
+				}
+				finally
+				{
+					MeshLoader.EndPrefetch();
+				}
+			}
+
+			private IEnumerator StartWorld(World world)
 			{
 				_jointObjectList.Clear();
 				_pluginObjectList.Clear();
@@ -225,7 +296,7 @@ namespace SDFormat
 				}
 			}
 
-			public IEnumerator Start(Model model, Action<object> onCreatedRoot = null)
+			private IEnumerator StartModel(Model model, Action<object> onCreatedRoot)
 			{
 				_jointObjectList.Clear();
 				_pluginObjectList.Clear();
