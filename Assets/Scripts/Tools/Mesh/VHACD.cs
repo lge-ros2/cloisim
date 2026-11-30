@@ -122,11 +122,11 @@ public static class VHACD
 		return Vhacd.TryGetConvexity(verts, tris, out var ratio) && Math.Abs(1.0 - ratio) <= ConvexVolumeTolerance;
 	}
 
-	private static MeshCollider AddMeshCollider(this GameObject targetObject, Mesh mesh)
+	private static MeshCollider AddMeshCollider(this GameObject targetObject, Mesh mesh, bool convex = false)
 	{
 		var meshCollider = targetObject.AddComponent<MeshCollider>();
 		meshCollider.sharedMesh = mesh;
-		meshCollider.convex = false;
+		meshCollider.convex = convex;
 		meshCollider.cookingOptions = SDFormat.Implement.Collision.CookingOptions;
 		meshCollider.hideFlags |= HideFlags.NotEditable;
 		return meshCollider;
@@ -185,6 +185,7 @@ public static class VHACD
 		public MeshFilter MeshFilter;
 		public Mesh Mesh;
 		public bool Decompose;
+		public bool Convex;
 		public Task<HullData[]> Task;
 	}
 
@@ -231,6 +232,7 @@ public static class VHACD
 			else if (_convexMeshes.TryGetValue(mesh, out var knownConvex) && knownConvex)
 			{
 				// Already convex: the mesh itself is its single hull, no decomposition needed.
+				entry.Convex = true;
 			}
 			else
 			{
@@ -244,7 +246,11 @@ public static class VHACD
 					_convexMeshes[mesh] = isConvex;
 				}
 
-				if (!isConvex)
+				if (isConvex)
+				{
+					entry.Convex = true;
+				}
+				else
 				{
 					entry.Decompose = true;
 					entry.Task = StartDecompose(verts, tris, Params, GetDiskCache(), mesh.name);
@@ -275,7 +281,7 @@ public static class VHACD
 
 			if (!entry.Decompose)
 			{
-				meshFilter.gameObject.AddMeshCollider(mesh);
+				meshFilter.gameObject.AddMeshCollider(mesh, entry.Convex);
 				continue;
 			}
 
@@ -323,7 +329,7 @@ public static class VHACD
 			{
 				var colliderMesh = colliderMeshes[index];
 				colliderMesh.name = "VHACD_" + meshFilter.name + "_" + index;
-				meshFilter.gameObject.AddMeshCollider(colliderMesh);
+				meshFilter.gameObject.AddMeshCollider(colliderMesh, true);
 			}
 		}
 	}
