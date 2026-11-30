@@ -1557,7 +1557,8 @@ public partial class URTSensorManager : MonoBehaviour
 
 		var totalRenderers = renderers.Length + skinnedRenderers.Length;
 #if UNITY_EDITOR
-		Debug.Log($"[URTSensorManager] GatherSceneMeshes: added={addedCount}, removed={removedCount}, " +
+		if (addedCount > 0 || removedCount > 0 || skippedError > 0)
+			Debug.Log($"[URTSensorManager] GatherSceneMeshes: added={addedCount}, removed={removedCount}, " +
 			$"skippedLayer={skippedLayer}, skippedNoMesh={skippedNoMesh}, " +
 			$"skippedError={skippedError}, totalRenderers={totalRenderers} (skinned={skinnedRenderers.Length})");
 #endif
