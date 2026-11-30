@@ -1,5 +1,33 @@
 @ECHO OFF
 SETLOCAL EnableDelayedExpansion
+
+REM ---------------------------------------------------------------------------
+REM Optional environment variables
+REM Remove REM from a line to override; the values shown are the built-in defaults.
+REM Required resource paths (CLOISIM_FILES_PATH, CLOISIM_MODEL_PATH,
+REM CLOISIM_WORLD_PATH) must be set before running this script.
+REM ---------------------------------------------------------------------------
+REM WebSocket service port (moves to the next free port if busy)
+REM SET CLOISIM_SERVICE_PORT=8080
+REM Graphics quality preset 0-4 (3 = Very High)
+REM SET CLOISIM_QUALITY=3
+REM Unified Ray Tracing backend: compute, hardware or auto (default: auto; compute on Vulkan)
+REM SET CLOISIM_URT_BACKEND=auto
+REM Main-thread time per frame while loading, in ms
+REM SET CLOISIM_LOAD_FRAME_BUDGET_MS=33
+REM Mesh parse worker threads (default: CPU cores / 2)
+REM SET CLOISIM_MESH_PARSE_JOBS=4
+REM Concurrent V-HACD decompositions (default: CPU cores / 2, clamped to 2-4)
+REM SET CLOISIM_VHACD_JOBS=4
+REM V-HACD voxel resolution and max hulls per mesh (changing them invalidates the cache)
+REM SET CLOISIM_VHACD_RESOLUTION=100000
+REM SET CLOISIM_VHACD_MAX_HULLS=32
+REM V-HACD disk cache: set 0 to disable; directory defaults to %LOCALAPPDATA%\cloisim\vhacd
+REM SET CLOISIM_VHACD_CACHE=1
+REM SET CLOISIM_VHACD_CACHE_DIR=%LOCALAPPDATA%\cloisim\vhacd
+REM Log every ArticulationBody during import (to locate a native crash)
+REM SET CLOISIM_AB_DEBUG=1
+
 SET TargetWorld=
 SET HeadlessArgs=
 SET CaptureScreen=false
@@ -69,6 +97,10 @@ ECHO [Environments for CLOiSim]
 ECHO  CLOISIM_WORLD_PATH=%CLOISIM_WORLD_PATH%
 ECHO  CLOISIM_MODEL_PATH=%CLOISIM_MODEL_PATH%
 ECHO  CLOISIM_FILES_PATH=%CLOISIM_FILES_PATH%
+REM Show the optional variables (see the top of this file) that are set.
+FOR %%V IN (CLOISIM_SERVICE_PORT CLOISIM_QUALITY CLOISIM_URT_BACKEND CLOISIM_LOAD_FRAME_BUDGET_MS CLOISIM_MESH_PARSE_JOBS CLOISIM_VHACD_JOBS CLOISIM_VHACD_RESOLUTION CLOISIM_VHACD_MAX_HULLS CLOISIM_VHACD_CACHE CLOISIM_VHACD_CACHE_DIR CLOISIM_AB_DEBUG) DO (
+	IF DEFINED %%V ECHO  %%V=!%%V!
+)
 ECHO.
 
 IF NOT "%TargetWorld%" == "" (
@@ -175,6 +207,9 @@ EXIT /B %ERRORLEVEL%
 		ECHO CLOISIM_FILES_PATH: %CLOISIM_FILES_PATH%
 		ECHO CLOISIM_MODEL_PATH: %CLOISIM_MODEL_PATH%
 		ECHO CLOISIM_WORLD_PATH: %CLOISIM_WORLD_PATH%
+		ECHO.
+		ECHO [All CLOISIM_* variables]
+		SET CLOISIM_ 2>NUL
 	) > "%DUMP_DIR%\env_info.txt"
 
 	REM 4. Package into zip if PowerShell available

@@ -62,6 +62,8 @@ ENV CLOISIM_FILES_PATH=/opt/resources/media \
     CLOISIM_WORLD_PATH=/opt/resources/worlds
 ```
 
+Optional settings (WebSocket port, graphics quality, V-HACD cache, ...) can be passed with `-e`, e.g. `-e CLOISIM_SERVICE_PORT=9090 -e CLOISIM_QUALITY=2`. See [Release/README.md](../Release/README.md#optional-environment-variables) for the full list.
+
 It is possible to select GPU device through `--gpus '"device=0"'` instead of `--gpus all`.
 
 for example,

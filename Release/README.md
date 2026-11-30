@@ -10,6 +10,37 @@ export CLOISIM_MODEL_PATH=/path/to/models:/other/models
 export CLOISIM_WORLD_PATH=/path/to/worlds
 ```
 
+Each of the three accepts multiple paths separated by `:`.
+
+### Optional Environment Variables
+
+All of these have built-in defaults. `run.sh` and `run.bat` list them, commented out, at the top of the file; uncomment a line (or export the variable before running) to override it. When set, they are printed under `[Environments for CLOiSim]` at startup.
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `CLOISIM_SERVICE_PORT` | `8080` | WebSocket service port. If busy, the next free port is used (up to 100 tries). |
+| `CLOISIM_QUALITY` | `3` | Graphics quality preset, `0`-`4` (3 = Very High). |
+| `CLOISIM_URT_BACKEND` | `compute` on Linux/Vulkan, otherwise `auto` | Unified Ray Tracing backend: `compute`, `hardware` or `auto`. |
+| `CLOISIM_LOAD_FRAME_BUDGET_MS` | `33` | Main-thread time per frame while loading (ms). |
+| `CLOISIM_MESH_PARSE_JOBS` | CPU cores / 2 | Mesh parse worker threads. |
+| `CLOISIM_VHACD_JOBS` | CPU cores / 2, clamped to 2-4 | Concurrent V-HACD collision decompositions. |
+| `CLOISIM_VHACD_RESOLUTION` | `100000` | V-HACD voxel resolution. Changing it invalidates the cache. |
+| `CLOISIM_VHACD_MAX_HULLS` | `32` | Max convex hulls per mesh. Changing it invalidates the cache. |
+| `CLOISIM_VHACD_CACHE` | enabled | Set `0` to disable the V-HACD disk cache. |
+| `CLOISIM_VHACD_CACHE_DIR` | `${XDG_CACHE_HOME:-~/.cache}/cloisim/vhacd` (Windows: `%LOCALAPPDATA%\cloisim\vhacd`) | V-HACD disk cache directory. |
+| `CLOISIM_AB_DEBUG` | off | `1` logs every ArticulationBody during import, to locate a native crash. |
+
+Example:
+
+```bash
+CLOISIM_SERVICE_PORT=9090 CLOISIM_QUALITY=2 ./run.sh lg_seocho.world
+```
+
+```bat
+SET CLOISIM_SERVICE_PORT=9090
+run.bat lg_seocho.world
+```
+
 ## Auto-Completion (Optional)
 
 ### Linux (Bash)

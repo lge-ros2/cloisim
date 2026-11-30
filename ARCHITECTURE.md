@@ -227,13 +227,37 @@ Quaternion conversion follows a corresponding transformation. `Unity2SDF` provid
 
 ## 9. Environment variables and command-line arguments
 
+Resource paths (read in player builds only; the editor uses built-in defaults):
+
 | Variable | Purpose | Notes |
 |----------|---------|-------|
-| `CLOISIM_FILES_PATH` | Media/texture resource paths | Colon-separated |
+| `CLOISIM_FILES_PATH` | Media/texture resource paths | Colon-separated, multiple supported |
 | `CLOISIM_MODEL_PATH` | SDF model search paths | Colon-separated, multiple supported |
-| `CLOISIM_WORLD_PATH` | SDF world file search paths | Colon-separated |
-| `CLOISIM_QUALITY` | Graphics quality preset (0-4) | Default: 3 (Very High) |
-| `CLOISIM_SERVICE_PORT` | WebSocket service port | Default: 8080 (사용 중이면 +1씩 자동 전환) |
+| `CLOISIM_WORLD_PATH` | SDF world file search paths | Colon-separated, multiple supported |
+
+Optional settings (`Release/run.sh` / `run.bat` list them commented out):
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `CLOISIM_SERVICE_PORT` | `8080` | WebSocket service port. If busy, the next free port is used (up to 100 tries). |
+| `CLOISIM_QUALITY` | `3` | Graphics quality preset, `0`-`4` (3 = Very High). |
+| `CLOISIM_URT_BACKEND` | `compute` on Linux/Vulkan, otherwise `auto` | Unified Ray Tracing backend: `compute`, `hardware` or `auto`. |
+| `CLOISIM_LOAD_FRAME_BUDGET_MS` | `33` | Main-thread time per frame while loading (ms). |
+| `CLOISIM_MESH_PARSE_JOBS` | CPU cores / 2 | Mesh parse worker threads. |
+| `CLOISIM_VHACD_JOBS` | CPU cores / 2, clamped to 2-4 | Concurrent V-HACD collision decompositions. |
+| `CLOISIM_VHACD_RESOLUTION` | `100000` | V-HACD voxel resolution. Changing it invalidates the cache. |
+| `CLOISIM_VHACD_MAX_HULLS` | `32` | Max convex hulls per mesh. Changing it invalidates the cache. |
+| `CLOISIM_VHACD_CACHE` | enabled | Set `0` to disable the V-HACD disk cache. |
+| `CLOISIM_VHACD_CACHE_DIR` | `${XDG_CACHE_HOME:-~/.cache}/cloisim/vhacd` (Windows: `%LOCALAPPDATA%\cloisim\vhacd`) | V-HACD disk cache directory. |
+| `CLOISIM_AB_DEBUG` | off | `1` logs every ArticulationBody during import, to locate a native crash. |
+
+Editor-only diagnostics:
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `CLOISIM_DEVICE_HZ_LOG` | off | `1` logs every per-device `publishHz` and `[PROF]` report. Otherwise only devices publishing below 90% of their target rate are logged (as warnings). |
+
+System variables read: `XDG_CACHE_HOME` (V-HACD cache base), `XDG_CONFIG_HOME` (CrashReporter log lookup).
 
 Command-line args: `-world <file>`, `-worldFile <file>`, `-capture <filename>`
 

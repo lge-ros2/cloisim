@@ -123,6 +123,8 @@ export CLOISIM_MODEL_PATH="/path/to/sample_resources/models"
 export CLOISIM_WORLD_PATH="/path/to/sample_resources/worlds"
 ```
 
+Optional settings such as the WebSocket port (`CLOISIM_SERVICE_PORT`), graphics quality (`CLOISIM_QUALITY`) and V-HACD cache options are listed in [Release/README.md](Release/README.md#optional-environment-variables) and, commented out, at the top of `run.sh` / `run.bat`.
+
 ### 2. Running the Simulator
 
 ```bash

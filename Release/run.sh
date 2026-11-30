@@ -1,5 +1,32 @@
 #!/bin/bash
 
+# ---------------------------------------------------------------------------
+# Optional environment variables
+# Uncomment a line to override; the values shown are the built-in defaults.
+# Required resource paths (CLOISIM_FILES_PATH, CLOISIM_MODEL_PATH,
+# CLOISIM_WORLD_PATH) must be exported before running this script.
+# ---------------------------------------------------------------------------
+# WebSocket service port (moves to the next free port if busy)
+# export CLOISIM_SERVICE_PORT=8080
+# Graphics quality preset 0-4 (3 = Very High)
+# export CLOISIM_QUALITY=3
+# Unified Ray Tracing backend: compute | hardware | auto (default: compute on Linux/Vulkan)
+# export CLOISIM_URT_BACKEND=compute
+# Main-thread time per frame while loading, in ms
+# export CLOISIM_LOAD_FRAME_BUDGET_MS=33
+# Mesh parse worker threads (default: CPU cores / 2)
+# export CLOISIM_MESH_PARSE_JOBS=4
+# Concurrent V-HACD decompositions (default: CPU cores / 2, clamped to 2-4)
+# export CLOISIM_VHACD_JOBS=4
+# V-HACD voxel resolution and max hulls per mesh (changing them invalidates the cache)
+# export CLOISIM_VHACD_RESOLUTION=100000
+# export CLOISIM_VHACD_MAX_HULLS=32
+# V-HACD disk cache: set 0 to disable; directory defaults to ${XDG_CACHE_HOME:-~/.cache}/cloisim/vhacd
+# export CLOISIM_VHACD_CACHE=1
+# export CLOISIM_VHACD_CACHE_DIR=~/.cache/cloisim/vhacd
+# Log every ArticulationBody during import (to locate a native crash)
+# export CLOISIM_AB_DEBUG=1
+
 GenerateCompletion()
 {
   cat << 'COMPLETION_EOF'
@@ -75,8 +102,10 @@ ShowEnvironmentHelp()
   echo "  export CLOISIM_MODEL_PATH=/home/Unity/cloisim/resource/models"
   echo "  export CLOISIM_WORLD_PATH=/home/Unity/cloisim/resource/worlds"
   echo ""
-  echo "Multiple path supports only for 'CLOSISIM_MODEL_PATH'"
-  echo "  ex) export CLOISIM_MODEL_PATH=/A/B/models:/A/B/models:/models"
+  echo "Multiple paths are separated by ':'"
+  echo "  ex) export CLOISIM_MODEL_PATH=/A/B/models:/A/C/models:/models"
+  echo ""
+  echo "Optional variables are listed at the top of run.sh and in README.md."
   echo ""
 }
 
@@ -176,6 +205,15 @@ echo "[Environments for CLOiSim]"
 echo " CLOISIM_WORLD_PATH=$CLOISIM_WORLD_PATH"
 echo " CLOISIM_MODEL_PATH=$CLOISIM_MODEL_PATH"
 echo " CLOISIM_FILES_PATH=$CLOISIM_FILES_PATH"
+# Show the optional variables (see the top of this file) that are set.
+for name in CLOISIM_SERVICE_PORT CLOISIM_QUALITY CLOISIM_URT_BACKEND \
+            CLOISIM_LOAD_FRAME_BUDGET_MS CLOISIM_MESH_PARSE_JOBS \
+            CLOISIM_VHACD_JOBS CLOISIM_VHACD_RESOLUTION CLOISIM_VHACD_MAX_HULLS \
+            CLOISIM_VHACD_CACHE CLOISIM_VHACD_CACHE_DIR CLOISIM_AB_DEBUG; do
+  if [ -n "${!name}" ]; then
+    echo " ${name}=${!name}"
+  fi
+done
 echo ""
 
 CollectCrashDump()
@@ -227,6 +265,9 @@ CollectCrashDump()
     echo "CLOISIM_FILES_PATH: ${CLOISIM_FILES_PATH}"
     echo "CLOISIM_MODEL_PATH: ${CLOISIM_MODEL_PATH}"
     echo "CLOISIM_WORLD_PATH: ${CLOISIM_WORLD_PATH}"
+    echo ""
+    echo "[All CLOISIM_* variables]"
+    env | grep '^CLOISIM_' | sort
   } > "${DUMP_DIR}/env_info.txt"
 
   # 5. Package into tar.gz
