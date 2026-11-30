@@ -66,24 +66,28 @@ public abstract partial class Device : MonoBehaviour
 	}
 
 	/// <summary>
-	/// Drain in-flight AsyncGPUReadback requests before freeing GPU resources on
-	/// teardown/quit. Skips the blocking AsyncGPUReadback.WaitAllRequests() call
-	/// entirely when nothing is in flight — the common teardown case — so the main
-	/// thread never blocks needlessly. When requests ARE pending we must still wait
-	/// (WaitAllRequests pumps and completes their callbacks) to avoid the GfxDevice
-	/// thread touching freed buffers (SIGSEGV).
-	///
-	/// Returns true when it is safe for the caller to release GPU resources
-	/// immediately. Returns false when the drain was abandoned because the GPU
-	/// did not quiesce within warnThresholdMs (wedged GPU / TDR / Xid) — callers
-	/// MUST NOT free GPU resources immediately in that case; route them through
-	/// URTSensorManager.DeferDispose() instead, since the readbacks are still
-	/// in flight and an immediate free is a use-after-free (SIGSEGV).
+	/// Decide whether GPU resources may be freed immediately on teardown.
+	/// Returns true when no AsyncGPUReadback is in flight, or — during quit only —
+	/// after blocking in AsyncGPUReadback.WaitAllRequests() until they complete.
+	/// Otherwise returns false without blocking: callers MUST NOT free GPU
+	/// resources immediately then; route them through URTSensorManager.DeferDispose()
+	/// instead, since the readbacks are still in flight and an immediate free is a
+	/// use-after-free (SIGSEGV).
 	/// </summary>
 	public static bool DrainReadbacksForTeardown(in int warnThresholdMs = 1000)
 	{
 		if (Interlocked.Read(ref s_gpuReadbackInflight) <= 0)
 			return true;
+
+		// Outside quit, never block. Callers run inside a frame (OnDestroy,
+		// coroutines), and a GPU fence created there is only submitted with that
+		// frame — the former bounded fence probe therefore always ran into its full
+		// timeout (observed: 1s per Camera/Lidar on model delete, always ending in
+		// "GPU did not quiesce").
+		// Returning false sends callers down the fence-gated deferred-free path,
+		// which is exactly where that timeout ended up anyway.
+		if (!IsShuttingDown)
+			return false;
 
 		// Suppress FreezeWatchdog for the duration of this intentional blocking drain:
 		// deleting a model can tear down several GPU-backed devices (Camera/DepthCamera/Lidar)
@@ -95,40 +99,9 @@ public abstract partial class Device : MonoBehaviour
 		{
 			var sw = Stopwatch.StartNew();
 
-			// Probe the GPU with a bounded fence poll BEFORE the unbounded WaitAllRequests().
-			// WaitAllRequests() cannot be interrupted, but we CAN decline to enter it: a wedged
-			// GPU (TDR / GSP-death / Xid 109) never signals the fence, so we abandon the drain
-			// instead of hanging the main thread forever. Pending readbacks are left in flight;
-			// their buffers must be freed through the fence-gated deferred path, never immediately.
-			//
-			// Skip this probe once Application.quitting has fired: Unity stops pumping new
-			// frames/Present() calls after that point, so this fence can go unsignaled forever
-			// even on a perfectly healthy GPU, making the probe indistinguishable from a real
-			// wedge. WaitAllRequests() itself still forces a flush and completes on a healthy
-			// GPU without needing further frames, so call it directly — blocking a little longer
-			// during quit is preferable to a guaranteed false "GPU lost" abandonment that leaves
-			// buffers dangling for a caller who then races native teardown into a SIGSEGV.
-			if (SystemInfo.supportsGraphicsFence && !IsShuttingDown)
-			{
-				var probe = Graphics.CreateGraphicsFence(
-					UnityEngine.Rendering.GraphicsFenceType.CPUSynchronisation,
-					UnityEngine.Rendering.SynchronisationStageFlags.AllGPUOperations);
-				var deadlineMs = warnThresholdMs > 0 ? warnThresholdMs : 1000;
-				while (!probe.passed)
-				{
-					if (sw.ElapsedMilliseconds > deadlineMs)
-					{
-						Debug.LogWarning(
-							$"[Device] GPU did not quiesce within {deadlineMs}ms during teardown — " +
-							$"abandoning blocking readback drain (GPU may be lost). " +
-							$"inflight now={Interlocked.Read(ref s_gpuReadbackInflight)}");
-						return false;
-					}
-					Thread.Sleep(1);
-				}
-			}
-
-			// GPU is responsive (or graphics fences unsupported): completing readbacks is now fast.
+			// Quit only (see above): Unity stops submitting frames once quitting, so a
+			// fence probe would never pass even on a healthy GPU. WaitAllRequests()
+			// forces the flush itself and completes without further frames.
 			UnityEngine.Rendering.AsyncGPUReadback.WaitAllRequests();
 			sw.Stop();
 
