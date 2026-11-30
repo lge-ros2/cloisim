@@ -1,6 +1,6 @@
 {
   "dependencies": {
-    "com.lge-ros2.vhacd": "https://github.com/lge-ros2/unity-vhacd.git?path=/packages/com.lge-ros2.vhacd#upm/v0.1.1",
+    "com.lge-ros2.vhacd": "https://github.com/lge-ros2/unity-vhacd.git?path=/packages/com.lge-ros2.vhacd#upm/v0.1.2",
     "com.lge-ros2.sdformat": "https://github.com/lge-ros2/sdformat-sharp.git?path=com.lge-ros2.sdformat",
     "com.lge-ros2.physics-backend.physx5": "https://github.com/lge-ros2/unity-physics-backends.git?path=/packages/com.lge-ros2.physics-backend.physx5#upm/v0.1.2",
     "com.unity.ai.assistant": "2.22.0-pre.1",
@@ -42,5 +42,8 @@
     "com.unity.modules.vectorgraphics": "1.0.0",
     "com.unity.modules.video": "1.0.0",
     "com.unity.modules.wind": "1.0.0"
-  }
+  },
+  "testables": [
+    "com.lge-ros2.vhacd"
+  ]
 }
