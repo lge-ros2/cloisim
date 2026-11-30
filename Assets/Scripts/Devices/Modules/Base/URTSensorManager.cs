@@ -516,7 +516,11 @@ public partial class URTSensorManager : MonoBehaviour
 
 	/// <summary>
 	/// Unregister a sensor. Call from OnDestroy().
-	/// When no sensors remain, shared resources are released.
+	/// Shared resources stay allocated when the last sensor leaves and are reused
+	/// by the next Register(); they are released in OnDestroy (scene end / quit).
+	/// Releasing them here cost a ~700ms frame on model delete (context + both
+	/// acceleration structures), and the GPU work of the sensor being destroyed
+	/// in this same frame is still in flight anyway.
 	/// </summary>
 	public static void Unregister(EntityId cameraInstanceId)
 	{
@@ -526,11 +530,6 @@ public partial class URTSensorManager : MonoBehaviour
 		inst._registeredCameras.Remove(cameraInstanceId);
 
 		Debug.Log($"[URTSensorManager] Unregistered camera {cameraInstanceId}, remaining={inst._registeredCameras.Count}");
-
-		if (inst._registeredCameras.Count == 0)
-		{
-			inst.ReleaseResources();
-		}
 	}
 
 	/// <summary>
