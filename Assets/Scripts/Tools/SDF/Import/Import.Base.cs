@@ -41,9 +41,7 @@ namespace SDFormat
 				{
 					var createdObject = ImportVisual(item, parentObject);
 
-					var geomScope = LoadProfiler.Begin("visual.geometry");
 					yield return ImportGeometry(item.Geom, createdObject);
-					geomScope.End();
 
 					AfterImportVisual(item, createdObject);
 
@@ -59,13 +57,9 @@ namespace SDFormat
 				{
 					var createdObject = ImportCollision(item, parentObject);
 
-					var geomScope = LoadProfiler.Begin("collision.geometry");
 					yield return ImportGeometry(item.Geom, createdObject);
-					geomScope.End();
 
-					var afterScope = LoadProfiler.Begin("collision.after (VHACD+collider)");
 					yield return AfterImportCollision(item, createdObject);
-					afterScope.End();
 				}
 			}
 
@@ -92,9 +86,7 @@ namespace SDFormat
 
 					ImportLights(item.Lights, createdObject);
 
-					var afterLinkScope = LoadProfiler.Begin("link.after (articulation)");
 					AfterImportLink(item, createdObject);
-					afterLinkScope.End();
 				}
 			}
 
@@ -255,15 +247,10 @@ namespace SDFormat
 				_pendingIslandSplits.Clear();
 				Helper.DetachedIslandUtil.ClearDetachedSubtrees();
 
-				var scope = LoadProfiler.Begin("import.world");
 				var worldObject = ImportWorld(world);
-				scope.End();
 
-				scope = LoadProfiler.Begin("import.models");
 				yield return ImportModels(world.Models);
-				scope.End();
 
-				scope = LoadProfiler.Begin("import.joints+grippers");
 				foreach (var jointObject in _jointObjectList)
 				{
 					try
@@ -288,21 +275,13 @@ namespace SDFormat
 					}
 				}
 
-				scope.End();
-
-				scope = LoadProfiler.Begin("import.actors");
 				StorePlugins(world.Plugins, worldObject);
 
 				ImportActors(world.Actors);
 				yield return null;
-				scope.End();
 
-				scope = LoadProfiler.Begin("import.pose+environment");
 				worldObject?.SpecifyPose(_pendingIslandSplits);
 				UpdateEnvironmentIfNeeded(worldObject);
-				scope.End();
-
-				scope = LoadProfiler.Begin("import.plugins");
 
 				foreach (var pluginObject in _pluginObjectList)
 				{
@@ -315,10 +294,6 @@ namespace SDFormat
 						UE.Debug.LogError($"Failed to import plugin '{pluginObject.Key.Name}', skipping it: {e}");
 					}
 				}
-
-				scope.End();
-
-				LogVhacdReport(worldObject);
 			}
 
 			private IEnumerator StartModel(Model model, Action<object> onCreatedRoot)
@@ -330,11 +305,7 @@ namespace SDFormat
 				Helper.DetachedIslandUtil.ClearDetachedSubtrees();
 
 				object modelObject = null;
-				var scope = LoadProfiler.Begin("import.models");
 				yield return ImportModel(model, onCreatedRoot: obj => modelObject = obj);
-				scope.End();
-
-				scope = LoadProfiler.Begin("import.joints+grippers");
 
 				foreach (var jointObject in _jointObjectList)
 				{
@@ -360,14 +331,8 @@ namespace SDFormat
 					}
 				}
 
-				scope.End();
-
-				scope = LoadProfiler.Begin("import.pose+environment");
 				modelObject?.SpecifyPose(_pendingIslandSplits);
 				UpdateEnvironmentIfNeeded(modelObject);
-				scope.End();
-
-				scope = LoadProfiler.Begin("import.plugins");
 
 				foreach (var pluginObject in _pluginObjectList)
 				{
@@ -381,58 +346,7 @@ namespace SDFormat
 					}
 				}
 
-				scope.End();
-
-				LogVhacdReport(modelObject);
 				onCreatedRoot?.Invoke(modelObject);
-			}
-
-			private const int VhacdReportMaxPaths = 20;
-
-			private static void LogVhacdReport(in object rootObject)
-			{
-				var summary = VHACD.ConsumeStatsSummary();
-				if (!string.IsNullOrEmpty(summary))
-				{
-					UE.Debug.Log($"[VHACD] {summary}");
-				}
-
-				// TODO(vhacd-convex): measurement for convex=true decision; remove after
-				if (rootObject is not UE.GameObject rootGameObject)
-				{
-					return;
-				}
-
-				var count = 0;
-				var paths = new List<string>();
-				foreach (var meshCollider in rootGameObject.GetComponentsInChildren<UE.MeshCollider>(true))
-				{
-					if (meshCollider.convex || meshCollider.attachedArticulationBody == null)
-					{
-						continue;
-					}
-
-					count++;
-					if (paths.Count < VhacdReportMaxPaths)
-					{
-						var path = meshCollider.name;
-						for (var t = meshCollider.transform.parent; t != null && t != rootGameObject.transform.parent; t = t.parent)
-						{
-							path = t.name + "/" + path;
-						}
-						paths.Add(path);
-					}
-				}
-
-				if (count > 0)
-				{
-					UE.Debug.Log($"[VHACD] concave MeshColliders under ArticulationBody: {count}\n  " + string.Join("\n  ", paths) +
-						(count > paths.Count ? $"\n  ... (+{count - paths.Count} more)" : string.Empty));
-				}
-				else
-				{
-					UE.Debug.Log("[VHACD] concave MeshColliders under ArticulationBody: 0");
-				}
 			}
 		}
 	}
