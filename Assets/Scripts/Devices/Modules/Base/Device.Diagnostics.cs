@@ -19,9 +19,31 @@ public abstract partial class Device
 	private int _diagPublishCount;
 	private float _diagPublishHz;
 	private const float DEVICE_DIAG_INTERVAL_SEC = 30f;
+	// Below this fraction of the target rate the publish Hz is logged as a warning.
+	private const float DEVICE_DIAG_UNDER_RATE_RATIO = 0.9f;
+
+	// CLOISIM_DEVICE_HZ_LOG=1 logs every publish-Hz and [PROF] report; otherwise
+	// only under-rate publish Hz is logged.
+	private static readonly bool s_verboseRateLog =
+		System.Environment.GetEnvironmentVariable("CLOISIM_DEVICE_HZ_LOG") == "1";
 
 	/// <summary>Actual measured publish Hz (updated every DEVICE_DIAG_INTERVAL_SEC).</summary>
 	public float PublishHz => _diagPublishHz;
+
+	private void ReportPublishHz(in float elapsedSeconds)
+	{
+		_diagPublishHz = _diagPublishCount / elapsedSeconds;
+		var message = $"[Device:{_deviceName}] publishHz={_diagPublishHz:F1} (target={UpdateRate:F0}) msgs={_diagPublishCount}/{elapsedSeconds:F1}s";
+
+		if (UpdateRate > 0 && _diagPublishHz < UpdateRate * DEVICE_DIAG_UNDER_RATE_RATIO)
+		{
+			Debug.LogWarning(message);
+		}
+		else if (s_verboseRateLog)
+		{
+			Debug.Log(message);
+		}
+	}
 	#endregion
 
 	#region PROFILER
@@ -51,7 +73,8 @@ public abstract partial class Device
 			var hz = _profFrameCount / seconds;
 			var mbPerSec = _profByteCount / seconds / oneMegabyte;
 			var mbps = _profByteCount * 8.0 / seconds / oneMegabyte;
-			Debug.Log($"[PROF][{targetName}] {DeviceName} Hz: {hz:F2} | Bandwidth: {mbps:F2} Mbps ({mbPerSec:F2} MB/s)");
+			if (s_verboseRateLog)
+				Debug.Log($"[PROF][{targetName}] {DeviceName} Hz: {hz:F2} | Bandwidth: {mbps:F2} Mbps ({mbPerSec:F2} MB/s)");
 			ResetProfiler();
 		}
 	}

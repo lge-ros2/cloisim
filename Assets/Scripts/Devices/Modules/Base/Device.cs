@@ -562,8 +562,7 @@ public abstract partial class Device : MonoBehaviour
 			var elapsed = (float)_diagPublishSw.Elapsed.TotalSeconds;
 			if (elapsed >= DEVICE_DIAG_INTERVAL_SEC && _diagPublishCount > 0)
 			{
-				_diagPublishHz = _diagPublishCount / elapsed;
-				Debug.Log($"[Device:{_deviceName}] publishHz={_diagPublishHz:F1} (target={UpdateRate:F0}) msgs={_diagPublishCount}/{elapsed:F1}s");
+				ReportPublishHz(elapsed);
 				_diagPublishCount = 0;
 				_diagPublishSw.Restart();
 			}
