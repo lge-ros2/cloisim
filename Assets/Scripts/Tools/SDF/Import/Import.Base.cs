@@ -204,6 +204,48 @@ namespace SDFormat
 				}
 			}
 
+			// Drives the import coroutine chain itself: a nested IEnumerator is stepped in place instead of being
+			// yielded to Unity, which would cost at least one frame per item even when it completes immediately.
+			// Only real waits reach Unity, plus one frame whenever the load frame budget is used up.
+			private static IEnumerator RunInline(IEnumerator root)
+			{
+				var stack = new Stack<IEnumerator>();
+				stack.Push(root);
+				try
+				{
+					while (stack.Count > 0)
+					{
+						var current = stack.Peek();
+						if (!current.MoveNext())
+						{
+							stack.Pop();
+							if (LoadFrameBudget.ShouldYield)
+							{
+								yield return null;
+							}
+							continue;
+						}
+
+						if (current.Current is IEnumerator nested)
+						{
+							stack.Push(nested);
+						}
+						else
+						{
+							yield return current.Current;
+						}
+					}
+				}
+				finally
+				{
+					// Runs the finally blocks of nested steps left unfinished by an exception or a stopped coroutine.
+					while (stack.Count > 0)
+					{
+						(stack.Pop() as IDisposable)?.Dispose();
+					}
+				}
+			}
+
 			public IEnumerator Start(World world)
 			{
 				var meshes = new List<(string uri, string subMesh)>();
@@ -215,7 +257,7 @@ namespace SDFormat
 				MeshLoader.BeginPrefetch(meshes);
 				try
 				{
-					yield return StartWorld(world);
+					yield return RunInline(StartWorld(world));
 				}
 				finally
 				{
@@ -231,7 +273,7 @@ namespace SDFormat
 				MeshLoader.BeginPrefetch(meshes);
 				try
 				{
-					yield return StartModel(model, onCreatedRoot);
+					yield return RunInline(StartModel(model, onCreatedRoot));
 				}
 				finally
 				{
