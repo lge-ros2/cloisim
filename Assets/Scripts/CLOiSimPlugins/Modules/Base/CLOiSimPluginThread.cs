@@ -44,6 +44,10 @@ public class CLOiSimPluginThread : IDisposable
 	private volatile bool _runningThread = true;
 	public bool IsRunning => _runningThread;
 
+	// Signaled by RequestStop() so long idle sleeps in worker loops (see
+	// SleepUnlessStopped) wake immediately instead of holding up teardown joins.
+	private readonly ManualResetEventSlim _stopSignal = new(false);
+
 	public delegate void RefAction<T1, T2, T3>(in T1 arg1, in T2 arg2, ref T3 arg3);
 	public delegate void RefAction<T1, T2>(in T1 arg1, ref T2 arg3);
 
@@ -53,7 +57,8 @@ public class CLOiSimPluginThread : IDisposable
 	~CLOiSimPluginThread()
 	{
 		// Debug.Log("Destroy Thread");
-		RequestStop();
+		// Only flip the flag here: _stopSignal's wait handle may already be finalized.
+		_runningThread = false;
 	}
 
 	public virtual void Dispose()
@@ -82,6 +87,7 @@ public class CLOiSimPluginThread : IDisposable
 	public void Start()
 	{
 		_runningThread = true;
+		_stopSignal.Reset();
 
 		foreach (var threadTuple in _threadList)
 		{
@@ -97,12 +103,27 @@ public class CLOiSimPluginThread : IDisposable
 	public void RequestStop()
 	{
 		_runningThread = false;
+		_stopSignal.Set();
 		GC.SuppressFinalize(this);
 	}
 
+	/// <summary>
+	/// Sleep for up to millisecondsTimeout, returning early once RequestStop() is called.
+	/// Returns false when woken by a stop request.
+	/// </summary>
+	public bool SleepUnlessStopped(in int millisecondsTimeout)
+	{
+		return !_stopSignal.Wait(millisecondsTimeout);
+	}
+
+	/// <summary>
+	/// Join all worker threads against one shared deadline, so the total wait is
+	/// bounded by joinTimeoutMs rather than joinTimeoutMs per thread.
+	/// </summary>
 	public bool TryJoinStep(in int joinTimeoutMs = 50)
 	{
 		var allStopped = true;
+		var deadline = Stopwatch.StartNew();
 		foreach (var threadTuple in _threadList)
 		{
 			var thread = threadTuple.Item1;
@@ -110,7 +131,8 @@ public class CLOiSimPluginThread : IDisposable
 			if (thread == null) continue;
 			if (!thread.IsAlive) continue;
 
-			if (!thread.Join(joinTimeoutMs))
+			var remainingMs = Math.Max(0, joinTimeoutMs - (int)deadline.ElapsedMilliseconds);
+			if (!thread.Join(remainingMs))
 			{
 #if UNITY_EDITOR
 				Debug.LogWarning($"Thread({thread.ManagedThreadId}) did not stop within {joinTimeoutMs}ms");

@@ -118,7 +118,7 @@ public abstract partial class CLOiSimPlugin : MonoBehaviour, ICLOiSimPlugin
 				{
 					wasPublishFailing = false;
 				}
-				CLOiSimPluginThread.Sleep(EmptyTfPublishPeriod);
+				PluginThread.SleepUnlessStopped(EmptyTfPublishPeriod);
 			}
 		}
 		deviceMessage.Dispose();

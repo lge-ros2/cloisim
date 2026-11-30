@@ -507,7 +507,7 @@ public class GroundTruthPlugin : CLOiSimPlugin
 			deviceMessage.SetMessage(_messagePerceptions);
 			publisher.Publish(deviceMessage);
 
-			CLOiSimPluginThread.Sleep(sleepPeriodForPublishInMilliseconds);
+			PluginThread.SleepUnlessStopped(sleepPeriodForPublishInMilliseconds);
 			perceptions.Clear();
 		}
 		deviceMessage.Dispose();
