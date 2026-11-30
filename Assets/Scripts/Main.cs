@@ -95,6 +95,10 @@ public class Main : MonoBehaviour
 	// see QuarantineArticulatedModel. Their ArticulationBody hierarchies are never
 	// destroyed at runtime (that crashes PhysX); memory is reclaimed on full reload.
 	private Transform _deferredCleanupRoot = null;
+	// Number of quarantine teardowns still destroying plugins/devices over frames
+	// (see DestroyComponentsStaggered). Loads and full cleans wait for it to drain.
+	private int _pendingModelTeardowns = 0;
+	private const int TeardownComponentsPerFrame = 1;
 	private TeleportOperation _pendingTeleportOperation;
 
 	private string _pendingModelInfoQuery = null;
@@ -222,7 +226,7 @@ public class Main : MonoBehaviour
 	// root still has an ArticulationBody). The registry only knows islands whose owner
 	// Helper.Model was resolved at split time, so for a top-level model the whole
 	// container is taken as well.
-	private void QuarantineDetachedIslands(Transform modelRoot)
+	private void QuarantineDetachedIslands(Transform modelRoot, bool staggered)
 	{
 		var units = new List<Transform>();
 		SDFormat.Helper.DetachedIslandUtil.TakeOwnedDetachedSubtrees(modelRoot, units);
@@ -262,7 +266,7 @@ public class Main : MonoBehaviour
 			}
 
 			var oldParent = unit.parent;
-			NeutralizeForQuarantine(unit.gameObject);
+			NeutralizeForQuarantine(unit.gameObject, staggered);
 			unit.name = "(quarantined) " + unit.name;
 			unit.SetParent(GetDeferredCleanupRoot(), worldPositionStays: true);
 
@@ -276,7 +280,7 @@ public class Main : MonoBehaviour
 		}
 	}
 
-	private void SafeDestroyModelRootInternal(Transform target)
+	private void SafeDestroyModelRootInternal(Transform target, bool staggered)
 	{
 		if (target == null)
 		{
@@ -296,7 +300,7 @@ public class Main : MonoBehaviour
 		// to a single interval regardless of plugin count.
 		StopPluginWorkers(target);
 
-		QuarantineDetachedIslands(target);
+		QuarantineDetachedIslands(target, staggered);
 
 		if (!HasRootArticulationBody(target))
 		{
@@ -312,7 +316,7 @@ public class Main : MonoBehaviour
 		// Destroy, leaf-first per-component Destroy, and DestroyImmediate were all
 		// confirmed to crash on the *second* delete in release builds (debug builds
 		// only hide it via slower freed-memory reuse). So we quarantine instead.
-		QuarantineArticulatedModel(target.gameObject);
+		QuarantineArticulatedModel(target.gameObject, staggered);
 	}
 
 	// Tear down everything on an articulated model that is safe to destroy, then
@@ -320,7 +324,7 @@ public class Main : MonoBehaviour
 	// destroying or deactivating it. Its memory is reclaimed by the next full scene
 	// reload (Ctrl+Shift+R), which tears the whole scene down at once rather than
 	// dismantling a live articulation piecemeal. See SafeDestroyModelRootInternal.
-	private void QuarantineArticulatedModel(GameObject modelRoot)
+	private void QuarantineArticulatedModel(GameObject modelRoot, bool staggered)
 	{
 		if (modelRoot == null)
 		{
@@ -329,7 +333,7 @@ public class Main : MonoBehaviour
 
 		Device.DrainReadbacksForTeardown();
 
-		NeutralizeForQuarantine(modelRoot);
+		NeutralizeForQuarantine(modelRoot, staggered);
 
 		// Rename so a re-import of the same model name does not collide, and park it
 		// under the hidden DontDestroyOnLoad root so it is excluded from world save,
@@ -340,29 +344,14 @@ public class Main : MonoBehaviour
 
 	// Destroys plugins/devices and hides/pins the subtree without ever destroying
 	// or deactivating its ArticulationBody components.
-	private static void NeutralizeForQuarantine(GameObject modelRoot)
+	//
+	// When staggered, the subtree is hidden and pinned immediately but its
+	// plugins/devices are destroyed a few per frame (DestroyComponentsStaggered).
+	// Each one's OnDestroy blocks the main thread (thread joins, transport dispose,
+	// GPU readback drain / resource release); destroying them all at once stacks
+	// those waits into a single multi-second frame.
+	private void NeutralizeForQuarantine(GameObject modelRoot, bool staggered)
 	{
-		// Plugins first: CLOiSimPlugin.OnDestroy joins threads, disposes the NetMQ
-		// transport, and deregisters its allocated ports (the "HashKey Removed"
-		// log) — that is what frees the ports for a subsequent re-import. Plugins
-		// hold no ArticulationBody, so destroying them is safe.
-		foreach (var plugin in modelRoot.GetComponentsInChildren<CLOiSimPlugin>(true))
-		{
-			if (plugin != null)
-			{
-				Destroy(plugin);
-			}
-		}
-
-		// Devices next: their OnDestroy releases sensor/URT/GPU resources.
-		foreach (var device in modelRoot.GetComponentsInChildren<Device>(true))
-		{
-			if (device != null)
-			{
-				Destroy(device);
-			}
-		}
-
 		// Make the quarantined model invisible and inert without touching the
 		// ArticulationBody components (enabling/disabling a Renderer or Collider
 		// does not perturb the PhysX articulation).
@@ -386,6 +375,76 @@ public class Main : MonoBehaviour
 		if (rootBody != null && rootBody.isRoot)
 		{
 			rootBody.immovable = true;
+		}
+
+		// Plugins first: CLOiSimPlugin.OnDestroy joins threads, disposes the NetMQ
+		// transport, and deregisters its allocated ports (the "HashKey Removed"
+		// log) — that is what frees the ports for a subsequent re-import. Plugins
+		// hold no ArticulationBody, so destroying them is safe.
+		// Devices next: their OnDestroy releases sensor/URT/GPU resources.
+		var components = new List<Component>();
+		components.AddRange(modelRoot.GetComponentsInChildren<CLOiSimPlugin>(true));
+		components.AddRange(modelRoot.GetComponentsInChildren<Device>(true));
+
+		if (staggered && isActiveAndEnabled)
+		{
+			StartCoroutine(DestroyComponentsStaggered(modelRoot.name, components));
+			return;
+		}
+
+		foreach (var component in components)
+		{
+			if (component != null)
+			{
+				Destroy(component);
+			}
+		}
+	}
+
+	private IEnumerator DestroyComponentsStaggered(string ownerName, List<Component> components)
+	{
+		if (components.Count == 0)
+		{
+			yield break;
+		}
+
+		_pendingModelTeardowns++;
+		var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+		var frames = 0;
+		var maxFrameMs = 0f;
+		try
+		{
+			for (var i = 0; i < components.Count; i++)
+			{
+				if (components[i] != null)
+				{
+					Destroy(components[i]);
+				}
+
+				// Destroy() runs OnDestroy at the end of this frame; the delta of the
+				// frame after the yield includes that cost.
+				if ((i + 1) % TeardownComponentsPerFrame == 0 || i == components.Count - 1)
+				{
+					yield return null;
+					frames++;
+					maxFrameMs = Mathf.Max(maxFrameMs, Time.unscaledDeltaTime * 1000f);
+				}
+			}
+		}
+		finally
+		{
+			_pendingModelTeardowns--;
+		}
+
+		Debug.Log($"[{nameof(Main)}] Teardown of '{ownerName}': {components.Count} plugins/devices over " +
+			$"{frames} frames, {stopwatch.ElapsedMilliseconds}ms total, worst frame {maxFrameMs:F0}ms");
+	}
+
+	private IEnumerator WaitForPendingModelTeardowns()
+	{
+		while (_pendingModelTeardowns > 0)
+		{
+			yield return null;
 		}
 	}
 
@@ -417,14 +476,14 @@ public class Main : MonoBehaviour
 		}
 	}
 
-	public static void SafeDestroyModelRoot(Transform target)
+	public static void SafeDestroyModelRoot(Transform target, bool staggered = true)
 	{
 		if (_instance == null || target == null)
 		{
 			return;
 		}
 
-		_instance.SafeDestroyModelRootInternal(target);
+		_instance.SafeDestroyModelRootInternal(target, staggered);
 	}
 
 	private IEnumerator CleanAllModels()
@@ -445,13 +504,18 @@ public class Main : MonoBehaviour
 
 			if (target.CompareTag(TagNames.Model))
 			{
-				SafeDestroyModelRoot(target);
+				// Whole-world clean runs behind the loading overlay: tear down at once.
+				SafeDestroyModelRoot(target, staggered: false);
 			}
 			else
 			{
 				Destroy(target.gameObject);
 			}
 		}
+
+		// Earlier per-model deletes may still be tearing down over frames; the
+		// following scene reload would stop those coroutines midway.
+		yield return WaitForPendingModelTeardowns();
 
 		// Let the plugin/device Destroy()s queued by quarantine flush (their
 		// OnDestroy frees ports/threads) before the world is rebuilt on top.
@@ -912,6 +976,11 @@ public class Main : MonoBehaviour
 		_loadingCursor?.Activate();
 		_uiController?.ShowLoadingOverlay("Loading model...", $"Preparing '{modelFileName}'");
 		yield return null;
+
+		// A just-deleted model may still hold its device hash keys/ports until its
+		// staggered teardown finishes; re-importing the same name before that would
+		// collide ("HashKey is already occupied").
+		yield return WaitForPendingModelTeardowns();
 
 		if (_sdfRoot.DoParse(out var model, modelPath, modelFileName))
 		{
