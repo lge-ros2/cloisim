@@ -319,7 +319,7 @@ namespace CLOiSim.Tests.EditMode
 		}
 	}
 
-	public class RunInlineTests
+	public class LoadFrameBudgetRunInlineTests
 	{
 		private static int CountYields(IEnumerator runner, List<object> yielded = null)
 		{
@@ -461,7 +461,7 @@ namespace CLOiSim.Tests.EditMode
 		}
 	}
 
-	public class VhacdColliderTests
+	public class VHACDApplyAsyncTests
 	{
 		private readonly List<Object> _created = new();
 		private VhacdParameters _savedParams;
