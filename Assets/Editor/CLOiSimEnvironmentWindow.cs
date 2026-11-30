@@ -1,0 +1,248 @@
+/*
+ * Copyright (c) 2026 LG Electronics Inc.
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#if UNITY_EDITOR
+using System;
+using UnityEditor;
+using UnityEngine;
+
+namespace CLOiSim.EditorTools
+{
+	/// <summary>
+	/// Editor-side overrides for the CLOISIM_* environment variables, so they can be
+	/// changed without relaunching the editor from a shell.
+	///
+	/// Overrides are stored per project in EditorPrefs and written into this editor
+	/// process's environment on every domain reload. Entering Play Mode reloads the
+	/// domain in this project (Enter Play Mode Options are off), so a change made
+	/// here takes effect on the next Play. Player builds are unaffected; use
+	/// Release/run.sh or run.bat there.
+	/// </summary>
+	[InitializeOnLoad]
+	public static class CLOiSimEnvironmentOverrides
+	{
+		public readonly struct Variable
+		{
+			public readonly string Name;
+			// Non-null for an on/off variable: checking it sets exactly this value,
+			// unchecking removes the override. Null for a free-text variable.
+			public readonly string FlagValue;
+			public readonly string DefaultHint;
+			public readonly string Description;
+
+			public bool IsFlag => FlagValue != null;
+
+			public Variable(string name, string flagValue, string defaultHint, string description)
+			{
+				Name = name;
+				FlagValue = flagValue;
+				DefaultHint = defaultHint;
+				Description = description;
+			}
+		}
+
+		// Keep in sync with Release/README.md "Optional Environment Variables".
+		// CLOISIM_FILES/MODEL/WORLD_PATH are left out: the editor ignores them.
+		public static readonly Variable[] Variables =
+		{
+			new("CLOISIM_DEVICE_HZ_LOG", "1", "off", "Log every device publishHz and [PROF] report (editor only)"),
+			new("CLOISIM_AB_DEBUG", "1", "off", "Log every ArticulationBody during import"),
+			new("CLOISIM_SERVICE_PORT", null, "8080", "WebSocket service port"),
+			new("CLOISIM_QUALITY", null, "3", "Graphics quality preset 0-4"),
+			new("CLOISIM_URT_BACKEND", null, "compute (Linux/Vulkan) / auto", "compute, hardware or auto"),
+			new("CLOISIM_LOAD_FRAME_BUDGET_MS", null, "33", "Main-thread ms per frame while loading"),
+			new("CLOISIM_MESH_PARSE_JOBS", null, "CPU cores / 2", "Mesh parse worker threads"),
+			new("CLOISIM_VHACD_JOBS", null, "CPU cores / 2 (2-4)", "Concurrent V-HACD decompositions"),
+			new("CLOISIM_VHACD_RESOLUTION", null, "100000", "V-HACD voxel resolution"),
+			new("CLOISIM_VHACD_MAX_HULLS", null, "32", "Max convex hulls per mesh"),
+			// The cache is on by default, so the useful switch is turning it off (=0).
+			new("CLOISIM_VHACD_CACHE", "0", "on", "Check to DISABLE the V-HACD disk cache"),
+			new("CLOISIM_VHACD_CACHE_DIR", null, "~/.cache/cloisim/vhacd", "V-HACD disk cache directory"),
+		};
+
+		private const string SessionCapturedKey = "CLOiSim.Env.LaunchValuesCaptured";
+
+		// Per project, so several CLOiSim checkouts on one machine do not share overrides.
+		private static readonly string PrefsPrefix = $"CLOiSim.Env.{StableHash(Application.dataPath):X8}.";
+
+		static CLOiSimEnvironmentOverrides()
+		{
+			CaptureLaunchValuesOnce();
+			ApplyAll();
+		}
+
+		public static bool IsOverridden(in string name) => EditorPrefs.GetBool(PrefsPrefix + name + ".enabled", false);
+
+		public static string GetOverrideValue(in string name) => EditorPrefs.GetString(PrefsPrefix + name + ".value", string.Empty);
+
+		public static void SetOverride(in string name, bool enabled, in string value)
+		{
+			EditorPrefs.SetBool(PrefsPrefix + name + ".enabled", enabled);
+			EditorPrefs.SetString(PrefsPrefix + name + ".value", value ?? string.Empty);
+			Apply(name);
+		}
+
+		/// <summary>The value the editor process was launched with (null when unset).</summary>
+		public static string GetLaunchValue(in string name)
+		{
+			return SessionState.GetBool(LaunchHasKey(name), false)
+				? SessionState.GetString(LaunchValueKey(name), string.Empty)
+				: null;
+		}
+
+		public static void ApplyAll()
+		{
+			foreach (var variable in Variables)
+			{
+				Apply(variable);
+			}
+		}
+
+		private static void Apply(in string name)
+		{
+			foreach (var variable in Variables)
+			{
+				if (variable.Name == name)
+				{
+					Apply(variable);
+					return;
+				}
+			}
+		}
+
+		private static void Apply(in Variable variable)
+		{
+			var name = variable.Name;
+			var value = !IsOverridden(name)
+				? GetLaunchValue(name)
+				: (variable.FlagValue ?? GetOverrideValue(name));
+			Environment.SetEnvironmentVariable(name, string.IsNullOrEmpty(value) ? null : value);
+		}
+
+		// The process environment survives domain reloads, so after an override has
+		// been applied it no longer shows the launch value. Record that value once per
+		// editor session (SessionState is cleared when the editor quits) so turning an
+		// override off restores it.
+		private static void CaptureLaunchValuesOnce()
+		{
+			if (SessionState.GetBool(SessionCapturedKey, false))
+			{
+				return;
+			}
+
+			foreach (var variable in Variables)
+			{
+				var value = Environment.GetEnvironmentVariable(variable.Name);
+				SessionState.SetBool(LaunchHasKey(variable.Name), value != null);
+				SessionState.SetString(LaunchValueKey(variable.Name), value ?? string.Empty);
+			}
+			SessionState.SetBool(SessionCapturedKey, true);
+		}
+
+		// string.GetHashCode() is not guaranteed stable across processes (randomized on
+		// CoreCLR), which would lose the stored overrides on every editor restart.
+		private static uint StableHash(in string text)
+		{
+			var hash = 2166136261u; // FNV-1a
+			foreach (var c in text)
+			{
+				hash = (hash ^ c) * 16777619u;
+			}
+			return hash;
+		}
+
+		private static string LaunchHasKey(in string name) => "CLOiSim.Env.Launch.Has." + name;
+
+		private static string LaunchValueKey(in string name) => "CLOiSim.Env.Launch.Value." + name;
+	}
+
+	public class CLOiSimEnvironmentWindow : EditorWindow
+	{
+		private Vector2 _scroll;
+
+		[MenuItem("CLOiSim/Environment Variables...")]
+		private static void Open()
+		{
+			var window = GetWindow<CLOiSimEnvironmentWindow>("CLOiSim Environment");
+			window.minSize = new Vector2(560, 360);
+		}
+
+		private void OnGUI()
+		{
+			EditorGUILayout.HelpBox(
+				"Overrides are applied to this editor process and take effect on the next Play. " +
+				"They are kept per project across editor restarts and do not affect player builds " +
+				"(use Release/run.sh or run.bat there).",
+				MessageType.Info);
+
+			if (EditorApplication.isPlaying)
+			{
+				EditorGUILayout.HelpBox("Play Mode is running: changes apply after you stop and press Play again.", MessageType.Warning);
+			}
+
+			EditorGUILayout.Space();
+
+			_scroll = EditorGUILayout.BeginScrollView(_scroll);
+			foreach (var variable in CLOiSimEnvironmentOverrides.Variables)
+			{
+				DrawVariable(variable);
+			}
+			EditorGUILayout.EndScrollView();
+
+			EditorGUILayout.Space();
+			using (new EditorGUILayout.HorizontalScope())
+			{
+				GUILayout.FlexibleSpace();
+				if (GUILayout.Button("Clear All Overrides", GUILayout.Width(160)))
+				{
+					foreach (var variable in CLOiSimEnvironmentOverrides.Variables)
+					{
+						CLOiSimEnvironmentOverrides.SetOverride(variable.Name, false, CLOiSimEnvironmentOverrides.GetOverrideValue(variable.Name));
+					}
+				}
+			}
+		}
+
+		private static void DrawVariable(in CLOiSimEnvironmentOverrides.Variable variable)
+		{
+			var name = variable.Name;
+			var overridden = CLOiSimEnvironmentOverrides.IsOverridden(name);
+			var value = CLOiSimEnvironmentOverrides.GetOverrideValue(name);
+
+			using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+			{
+				using (new EditorGUILayout.HorizontalScope())
+				{
+					EditorGUI.BeginChangeCheck();
+					var newOverridden = EditorGUILayout.ToggleLeft(
+						new GUIContent(name, variable.Description), overridden, EditorStyles.boldLabel, GUILayout.Width(280));
+
+					// An on/off variable is a single checkbox: checked means "set to FlagValue".
+					var newValue = variable.FlagValue ?? value;
+					if (!variable.IsFlag)
+					{
+						using (new EditorGUI.DisabledScope(!newOverridden))
+						{
+							newValue = EditorGUILayout.TextField(value);
+						}
+					}
+
+					if (EditorGUI.EndChangeCheck())
+					{
+						CLOiSimEnvironmentOverrides.SetOverride(name, newOverridden, newValue);
+					}
+				}
+
+				var launchValue = CLOiSimEnvironmentOverrides.GetLaunchValue(name);
+				var launchText = launchValue == null ? "unset" : $"'{launchValue}'";
+				EditorGUILayout.LabelField(
+					$"{variable.Description}  |  default: {variable.DefaultHint}  |  at editor launch: {launchText}",
+					EditorStyles.miniLabel);
+			}
+		}
+	}
+}
+#endif

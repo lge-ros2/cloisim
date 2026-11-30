@@ -259,6 +259,8 @@ Editor-only diagnostics:
 
 System variables read: `XDG_CACHE_HOME` (V-HACD cache base), `XDG_CONFIG_HOME` (CrashReporter log lookup).
 
+In the editor, `CLOiSim > Environment Variables...` (`Assets/Editor/CLOiSimEnvironmentWindow.cs`) overrides the optional variables without relaunching: values are stored per project in EditorPrefs, applied to the editor process on every domain reload, and take effect on the next Play.
+
 Command-line args: `-world <file>`, `-worldFile <file>`, `-capture <filename>`
 
 ## 10. Key patterns to preserve when making changes
