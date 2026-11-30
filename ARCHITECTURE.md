@@ -11,7 +11,7 @@ CLOiSim is a Unity-based multi-robot simulator. It reads SDF (Simulation Descrip
 Source of truth: `ProjectSettings/ProjectVersion.txt` and `Packages/manifest.json` (re-verify these two files if this section looks stale — this project upgrades Unity versions frequently, see git log).
 
 ```
-m_EditorVersion: 6000.6.10f1
+m_EditorVersion: 6000.6.11f1
 ```
 
 This is a **Unity 6** project. Key packages from `Packages/manifest.json`:
@@ -23,9 +23,9 @@ This is a **Unity 6** project. Key packages from `Packages/manifest.json`:
 | `com.unity.ai.navigation` | 2.0.17 |
 | `com.unity.mathematics` | 1.4.0 |
 | `com.unity.splines` | 2.9.2 |
-| `com.unity.terrain-tools` | 5.3.3 |
+| `com.unity.terrain-tools` | 5.3.4 |
 | `com.unity.nuget.newtonsoft-json` | 3.2.2 |
-| `com.unity.robotics.vhacd` | GitHub (Unity-Technologies/VHACD) |
+| `com.lge-ros2.vhacd` | GitHub (lge-ros2/unity-vhacd, `#upm/v0.1.2`) — V-HACD 4.1 convex decomposition with a disk cache |
 | `com.lge-ros2.sdformat` | GitHub (lge-ros2/sdformat-sharp) — external SDF parser package |
 | `com.lge-ros2.physics-backend.physx5` | GitHub (lge-ros2/unity-physics-backends, `#upm/v0.1.2`) — PhysX 5 physics backend, see section 5 |
 
@@ -57,7 +57,7 @@ The simulator is organized into five cooperating layers, all rooted under `Asset
 - Configures per-layer camera culling distances (Default layer gets 50% of far clip)
 - Reads `CLOISIM_QUALITY` env var (0-4, default 3 = "Very High")
 - Locates scene root objects by name: `Core`, `Props`, `World`, `Lights`, `Roads`, `UI`
-- Creates singletons: `BridgeManager`, `SimulationService`, `SimulationWorld`, `ObjectSpawning`, `ModelImporter`, `Segmentation.Manager`, `MeshProcess.VHACD`
+- Creates singletons: `BridgeManager`, `SimulationService`, `SimulationWorld`, `ObjectSpawning`, `ModelImporter`, `Segmentation.Manager`
 
 **`Start()` does:**
 - Hard-fails if `AsyncGPUReadback` is not supported
@@ -152,7 +152,7 @@ Reset flow: `Ctrl+R` triggers `ResetSimulation()` coroutine (resets all `SDF.Hel
 ## 5. Physics configuration
 
 From `ProjectSettings/DynamicsManager.asset`:
-- Gravity: (0, -9.807, 0)
+- Gravity: (0, -9.807, 0); a world's SDF `<gravity>` replaces it at import (`Import.World.cs`)
 - Solver type: 1 (TGS — Temporal Gauss Seidel)
 - Enhanced determinism: enabled
 - Default contact offset: 0.001
@@ -161,6 +161,9 @@ From `ProjectSettings/DynamicsManager.asset`:
 - Improved patch friction: enabled
 - Broadphase: default (sweep-and-prune)
 - World bounds: 250m extent
+- Adaptive force: enabled (PhysX 4 only, ignored by PhysX 5)
+
+From `ProjectSettings/TimeManager.asset`: fixed timestep 0.01 s (100 Hz), maximum allowed timestep 0.1 s. SDF `<physics>` step settings are not applied.
 
 ### Physics backend
 
@@ -168,10 +171,11 @@ Unity 6.6 lets the GameObject physics engine (`Rigidbody`, `ArticulationBody`, `
 
 | Backend | Where it comes from | `m_CurrentBackendId` |
 |---|---|---|
-| PhysX 5 (default) | `Assets/Plugins/PhysX5Backend/{linux,windows}/`, copied there by the package's editor installer | `1280329781` (`0x4C504835`) |
+| PhysX 5 (default) | `Assets/Plugins/PhysX5Backend/{linux,windows}/`, copied there by the package's editor installer (both libraries, so either player can be built from either OS) | `1280329781` (`0x4C504835`) |
 | PhysX 4 (built-in) | Unity's own integration, listed as `PhysX` | `4072204805` |
 
 - The selection is the single value `m_CurrentBackendId` in `ProjectSettings/DynamicsManager.asset`. `Project Settings > Physics > GameObject SDK` (Unity's dropdown) and the package menu `Tools/Physics Backend/PhysX 4 (Built-in)` / `PhysX 5` both write it; the menu adds a check mark on the current backend and a restart prompt. Restart the editor after switching: the backend is selected at startup.
+- The same menu also has `Log Backend Info` (all registered integrations and the current selection), `Reinstall Native Plugin` and `Restart Editor`.
 - `Tools/Physics Backend/PhysX 4 Ref (dev)` is a development backend of the package (the same glue built against PhysX 4.1), not Unity's built-in PhysX 4. It is not shipped and stays disabled unless its library was copied in manually.
 - Player builds use the committed selection; `-physicsBackend physx4|physx5` overrides it for a batch build. When PhysX 5 is not selected the native library is left out of the player.
 - First clone: the installer copies the native library on the first editor start, then the editor must be restarted once so the library is loaded. Until then the fallback (null) backend is active and nothing is simulated; `PhysicsBackend.LogCurrent()` logs the active backend at startup and logs an error in that case. Batch builds on a fresh clone run `-executeMethod Lge.PhysicsBackend.PhysX5.Editor.NativePluginInstaller.Reinstall` once before the build.
@@ -180,6 +184,7 @@ Unity 6.6 lets the GameObject physics engine (`Rigidbody`, `ArticulationBody`, `
   - Joint positions of wheel-type joints (revolute/continuous, implemented as a 1-DOF `SphericalJoint`) are continuous and accumulate past ±π, so odometry from `jointPosition` does not need unwrapping.
   - `frictionType` other than patch and `enableAdaptiveForce` do not exist in PhysX 5 and are ignored.
   - The Windows library is built by CI but has not been run in a Windows editor yet.
+- Deleting an articulated model at runtime does not destroy its `ArticulationBody` hierarchy. `Main.SafeDestroyModelRoot` quarantines it: plugins and devices are destroyed (spread over frames), renderers and colliders are disabled, the root is made immovable and the model is parked under a hidden `DontDestroyOnLoad` root until the next full scene reload. Destroying or deactivating a live articulation crashed on a later delete with built-in PhysX 4; this has not been re-checked with PhysX 5, so keep the quarantine.
 
 Custom Unity tags used: `Model`, `Link`, `Visual`, `Collision`, `Sensor`, `Light`, `Actor`, `Marker`, `Props`, `Geometry`, `Road`
 
