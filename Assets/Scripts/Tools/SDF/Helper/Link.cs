@@ -109,6 +109,17 @@ namespace SDFormat
 			new protected void Start()
 			{
 				base.Start();
+				ResolveArticulationBodies();
+			}
+
+			// Also called by the importer once the model is built: Start() may run before this link's
+			// ArticulationBody exists, because an import spans many frames.
+			public void ResolveArticulationBodies()
+			{
+				_artBody = null;
+				_parentArtBody = null;
+				_parentLink = null;
+				_totalMass = 0f;
 
 				var parentArtBodies = GetComponentsInParent<UE.ArticulationBody>();
 
@@ -123,10 +134,7 @@ namespace SDFormat
 					}
 				}
 
-				if (transform.parent.CompareTag(TagNames.Link))
-				{
-					_isParentLinkModel = true;
-				}
+				_isParentLinkModel = transform.parent.CompareTag(TagNames.Link);
 
 				// Self collision is ignored later, from SpecifyPose(), once every
 				// link's colliders (and its siblings') actually exist. Doing it here in

@@ -294,6 +294,8 @@ namespace SDFormat
 
 				AfterImportModel(model, newModelObject);
 
+				CompleteModelHelpers(newModelObject);
+
 				StoreJoints(model.Joints, newModelObject);
 
 				StoreGrippers(model.Grippers, newModelObject);
@@ -308,6 +310,23 @@ namespace SDFormat
 				}
 
 				yield return null;
+			}
+
+			// Helper setup that needs the finished model. Unity calls Start() on the first frame after a component
+			// is created, which can be in the middle of the import, so it is applied here explicitly.
+			private static void CompleteModelHelpers(UE.GameObject modelObject)
+			{
+				foreach (var visualHelper in modelObject.GetComponentsInChildren<Helper.Visual>())
+				{
+					visualHelper.SetShadowMode();
+				}
+
+				foreach (var linkHelper in modelObject.GetComponentsInChildren<Helper.Link>())
+				{
+					linkHelper.ResolveArticulationBodies();
+				}
+
+				modelObject.GetComponent<Helper.Model>().OnImportCompleted();
 			}
 
 			protected override void AfterImportModel(in Model model, in object targetObject)

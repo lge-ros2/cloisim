@@ -34,7 +34,12 @@ namespace SDFormat
 			new protected void Start()
 			{
 				base.Start();
+			}
 
+			// Called by the importer once this model, its links and nested models exist (before joints and poses).
+			// Not done in Start(): an import spans many frames, so Start() may run while the model is still incomplete.
+			public void OnImportCompleted()
+			{
 				if (isStatic)
 				{
 					// if parent model has static option, make it all static in children
