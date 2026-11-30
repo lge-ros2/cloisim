@@ -324,6 +324,30 @@ namespace SDFormat
 				}
 			}
 
+			// maxJointVelocity written by MakeJoint() while the body is still disabled (SDF
+			// import order) is reset to the default (100) when the body is enabled. Call this
+			// after enabling to re-apply the SDF <velocity> limit kept on Helper.Link.
+			public static void ApplyJointVelocityLimit(this UE.ArticulationBody body)
+			{
+				var linkHelper = body.GetComponent<Helper.Link>();
+				if (linkHelper == null)
+				{
+					return;
+				}
+
+				var limit = linkHelper.JointAxisLimitVelocity;
+				var limit2 = linkHelper.JointAxis2LimitVelocity;
+				if (!float.IsNaN(limit2))
+				{
+					limit = float.IsNaN(limit) ? limit2 : UE.Mathf.Min(limit, limit2);
+				}
+
+				if (!float.IsNaN(limit))
+				{
+					body.maxJointVelocity = limit;
+				}
+			}
+
 			private static void SetRevoluteDriveLimit(this ref UE.ArticulationDrive drive, in JointAxis axis)
 			{
 				drive.lowerLimit = SDF2Unity.CurveOrientation((float)axis.Upper);

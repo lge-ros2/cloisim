@@ -465,6 +465,7 @@ namespace SDFormat
 					}
 
 					body.enabled = true;
+					body.ApplyJointVelocityLimit();
 
 					if (body.isRoot)
 					{
