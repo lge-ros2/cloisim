@@ -71,22 +71,9 @@ MonoBehaviour:
       - rid: 671763462749421568
       - rid: 671763462749421569
       - rid: 671763462749421570
+      - rid: 3567078084643389440
     m_RuntimeSettings:
-      m_List:
-      - rid: 8642158334220435457
-      - rid: 8642158334220435459
-      - rid: 8642158334220435460
-      - rid: 8642158334220435464
-      - rid: 8642158334220435467
-      - rid: 8642158334220435471
-      - rid: 8642158334220435472
-      - rid: 8642158334220435478
-      - rid: 8642158334220435479
-      - rid: 8642158334220435481
-      - rid: 8642158334220435482
-      - rid: 8642158334220435486
-      - rid: 671763462749421568
-      - rid: 671763462749421569
+      m_List: []
   m_AssetVersion: 11
   m_ObsoleteDefaultVolumeProfile: {fileID: 0}
   m_RenderingLayerNames:
@@ -138,6 +125,10 @@ MonoBehaviour:
         - {fileID: 2800000, guid: fd2fd78b392986e42a12df2177d3b89c, type: 3}
         - {fileID: 2800000, guid: 5cdee82a77d13994f83b8fdabed7c301, type: 3}
         m_Version: 0
+    - rid: 3567078084643389440
+      type: {class: AlphaUpscaler/RuntimeResources, ns: UnityEngine.Rendering, asm: Unity.RenderPipelines.Core.Runtime}
+      data:
+        m_AlphaUpscaleCS: {fileID: 7200000, guid: f10c23179af641eea368ee165b2e97cf, type: 3}
     - rid: 8642158334220435456
       type: {class: RayTracingRenderPipelineResources, ns: UnityEngine.Rendering.UnifiedRayTracing, asm: Unity.UnifiedRayTracing.Runtime}
       data:

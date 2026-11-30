@@ -30,7 +30,7 @@
       "dependencies": {}
     },
     "com.unity.ai.assistant": {
-      "version": "2.22.0-pre.1",
+      "version": "2.22.0-pre.2",
       "depth": 0,
       "source": "registry",
       "dependencies": {
@@ -83,7 +83,7 @@
       }
     },
     "com.unity.dt.app-ui": {
-      "version": "2.3.1",
+      "version": "2.3.2",
       "depth": 1,
       "source": "registry",
       "dependencies": {
@@ -229,7 +229,7 @@
       "url": "https://packages.unity.com"
     },
     "com.unity.settings-manager": {
-      "version": "2.1.1",
+      "version": "2.1.2",
       "depth": 1,
       "source": "registry",
       "dependencies": {},
@@ -264,7 +264,7 @@
       "url": "https://packages.unity.com"
     },
     "com.unity.terrain-tools": {
-      "version": "5.3.3",
+      "version": "5.3.4",
       "depth": 0,
       "source": "registry",
       "dependencies": {
