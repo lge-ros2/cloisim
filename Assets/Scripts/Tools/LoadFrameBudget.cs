@@ -6,6 +6,7 @@
 
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading.Tasks;
 using UE = UnityEngine;
@@ -110,6 +111,54 @@ public static class LoadFrameBudget
 		if (ShouldYield)
 		{
 			yield return null;
+		}
+	}
+
+	/// <summary>
+	/// Drives a coroutine chain itself: a nested IEnumerator is stepped in place instead of being yielded to Unity,
+	/// which would cost at least one frame per nested coroutine even when it completes immediately.
+	/// Every other yielded value is passed to Unity unchanged; in addition one frame is given back after a nested
+	/// coroutine finishes while <paramref name="shouldYield"/> (default: <see cref="ShouldYield"/>) is true.
+	/// A CustomYieldInstruction such as WaitUntil is an IEnumerator too, so it is polled once per frame here.
+	/// </summary>
+	public static IEnumerator RunInline(IEnumerator root, Func<bool> shouldYield = null)
+	{
+		shouldYield ??= () => ShouldYield;
+
+		var stack = new Stack<IEnumerator>();
+		stack.Push(root);
+		try
+		{
+			while (stack.Count > 0)
+			{
+				var current = stack.Peek();
+				if (!current.MoveNext())
+				{
+					stack.Pop();
+					if (shouldYield())
+					{
+						yield return null;
+					}
+					continue;
+				}
+
+				if (current.Current is IEnumerator nested)
+				{
+					stack.Push(nested);
+				}
+				else
+				{
+					yield return current.Current;
+				}
+			}
+		}
+		finally
+		{
+			// Runs the finally blocks of nested steps left unfinished by an exception or a stopped coroutine.
+			while (stack.Count > 0)
+			{
+				(stack.Pop() as IDisposable)?.Dispose();
+			}
 		}
 	}
 }

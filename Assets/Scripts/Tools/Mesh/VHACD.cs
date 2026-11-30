@@ -104,6 +104,20 @@ public static class VHACD
 		return _diskCache;
 	}
 
+	/// <summary>Replaces the disk cache; null disables it. Intended for tests.</summary>
+	public static void SetDiskCache(VhacdCache cache)
+	{
+		_diskCache = cache;
+		_diskCacheInitialized = true;
+	}
+
+	/// <summary>Drops a cache set by SetDiskCache(); the default one is created again on next use.</summary>
+	public static void ResetDiskCache()
+	{
+		_diskCache = null;
+		_diskCacheInitialized = false;
+	}
+
 	public static void ClearCache()
 	{
 		_resultCache.Clear();
