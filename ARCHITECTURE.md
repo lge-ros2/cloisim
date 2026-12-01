@@ -27,7 +27,7 @@ This is a **Unity 6** project. Key packages from `Packages/manifest.json`:
 | `com.unity.nuget.newtonsoft-json` | 3.2.2 |
 | `com.lge-ros2.vhacd` | GitHub (lge-ros2/unity-vhacd, `#upm/v0.1.2`) — V-HACD 4.1 convex decomposition with a disk cache |
 | `com.lge-ros2.sdformat` | GitHub (lge-ros2/sdformat-sharp) — external SDF parser package |
-| `com.lge-ros2.physics-backend.physx5` | GitHub (lge-ros2/unity-physics-backends, `#upm/v0.2.0`) — PhysX 5 physics backend, see section 5 |
+| `com.lge-ros2.physics-backend.physx5` | GitHub (lge-ros2/unity-physics-backends, `#upm/v0.3.0`) — PhysX 5 physics backend, see section 5 |
 
 Third-party libraries in `Assets/Plugins/` (versioned in the directory name — check there directly, this drifts):
 
