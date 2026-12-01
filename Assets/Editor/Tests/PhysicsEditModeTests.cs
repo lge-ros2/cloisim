@@ -627,6 +627,43 @@ namespace CLOiSim.Tests.EditMode
 			Assert.That(PhysX5Native.FindObject(childCollider), Is.EqualTo(PhysX5Native.ObjectKind.Shape));
 		}
 
+		// A stack of boxes on a floor leaves a solver residual; more position iterations leave less.
+		[Test]
+		public void SolverResidual_IsReportedAndShrinksWithIterations()
+		{
+			float StackResidual(int positionIterations)
+			{
+				var floor = Spawn("floor", new Vector3(0, -0.5f, 0));
+				floor.AddComponent<BoxCollider>().size = new Vector3(10, 1, 10);
+				ArticulationBody top = null;
+				for (var i = 0; i < 4; i++)
+				{
+					var box = Spawn("box" + i, new Vector3(0, 0.1f + 0.2f * i, 0));
+					box.AddComponent<BoxCollider>().size = new Vector3(0.2f, 0.2f, 0.2f);
+					top = box.AddComponent<ArticulationBody>();
+					top.solverIterations = positionIterations;
+					top.solverVelocityIterations = 1;
+				}
+				for (var i = 0; i < 5; i++)
+				{
+					_physics.Simulate(0.01f);
+				}
+				Assert.That(PhysX5Native.GetSceneSolverResidual(top, out var scene), Is.EqualTo(PhysX5Native.Result.Ok));
+				Assert.That(PhysX5Native.GetArticulationSolverResidual(top, out var own), Is.EqualTo(PhysX5Native.Result.Ok));
+				Assert.That(own.positionMax, Is.EqualTo(0f), "a box articulation has no joints of its own");
+				foreach (var go in _scene.GetRootGameObjects())
+				{
+					Object.DestroyImmediate(go);
+				}
+				return scene.positionRms;
+			}
+
+			var coarse = StackResidual(4);
+			var fine = StackResidual(32);
+			Assert.That(coarse, Is.GreaterThan(0f), "contacts of a stack leave a residual");
+			Assert.That(fine, Is.LessThan(coarse), "more position iterations leave a smaller residual");
+		}
+
 		// Two overlapping free articulations push each other apart unless they share a collision group (how the SDF
 		// import keeps a split-off island from colliding with the model it came from).
 		[Test]

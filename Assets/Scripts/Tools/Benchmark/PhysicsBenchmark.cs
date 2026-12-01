@@ -12,6 +12,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using CLOiSim.Diagnostics;
+using Lge.PhysicsBackend.PhysX5;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
 using Stopwatch = System.Diagnostics.Stopwatch;
@@ -160,12 +161,46 @@ public class PhysicsBenchmark : MonoBehaviour
 		"step_ms_mean", "step_ms_p95", "diverged", "fell", "pelvis_drift_m", "joint_err_rms_rad", "joint_err_max_rad",
 		"foot_slip_m", "peak_accel_mps2", "max_penetration_m", "overshoot_pct", "settle_s", "steady_err_rad", "track_rms_rad",
 		"max_tilt_deg", "fall_time_s", "stance_pitch_rad",
+		// solver residual per step (PhysX 5 only): scene = every constraint, art = the robots' articulation joints
+		"res_scene_pos_rms", "res_scene_pos_max", "res_scene_vel_rms", "res_scene_vel_max", "res_art_pos_rms", "res_art_pos_max",
 	};
 
 	private string _outputDir;
 	private readonly List<Robot> _robots = new List<Robot>();
 	private readonly List<Row> _rows = new List<Row>();
 	private readonly List<double> _stepMs = new List<double>();
+	private readonly ResidualStats _sceneResidual = new ResidualStats();
+	private readonly ResidualStats _articulationResidual = new ResidualStats();
+
+	// Mean of the per-step rms and largest per-step max of one run.
+	private sealed class ResidualStats
+	{
+		private double _positionRms;
+		private double _velocityRms;
+		private int _count;
+		public float positionMax;
+		public float velocityMax;
+
+		public void Clear()
+		{
+			_positionRms = _velocityRms = 0;
+			_count = 0;
+			positionMax = velocityMax = 0f;
+		}
+
+		public void Add(in PhysX5Native.SolverResidual r)
+		{
+			_positionRms += r.positionRms;
+			_velocityRms += r.velocityRms;
+			_count++;
+			positionMax = Mathf.Max(positionMax, r.positionMax);
+			velocityMax = Mathf.Max(velocityMax, r.velocityMax);
+		}
+
+		public float PositionRms => _count > 0 ? (float)(_positionRms / _count) : float.NaN;
+		public float VelocityRms => _count > 0 ? (float)(_velocityRms / _count) : float.NaN;
+		public bool Any => _count > 0;
+	}
 
 	[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
 	private static void Bootstrap()
@@ -597,6 +632,17 @@ public class PhysicsBenchmark : MonoBehaviour
 		Physics.Simulate(dt);
 		watch.Stop();
 		_stepMs.Add(watch.Elapsed.TotalMilliseconds);
+		if (_robots.Count > 0 && PhysX5Native.GetSceneSolverResidual(_robots[0].root, out var scene) == PhysX5Native.Result.Ok)
+		{
+			_sceneResidual.Add(scene);
+		}
+		foreach (var robot in _robots)
+		{
+			if (PhysX5Native.GetArticulationSolverResidual(robot.root, out var articulation) == PhysX5Native.Result.Ok)
+			{
+				_articulationResidual.Add(articulation);
+			}
+		}
 		// FixedUpdate does not run in SimulationMode.Script: the split-off islands follow their links here instead
 		// (after the step, when the parent link transforms are current).
 		foreach (var robot in _robots)
@@ -611,6 +657,8 @@ public class PhysicsBenchmark : MonoBehaviour
 	private void Execute(RunConfig config)
 	{
 		_stepMs.Clear();
+		_sceneResidual.Clear();
+		_articulationResidual.Clear();
 		var row = new Row();
 		row.Set("backend", BackendName());
 		row.Set("tag", Arg("-benchTag") ?? string.Empty);
@@ -666,6 +714,18 @@ public class PhysicsBenchmark : MonoBehaviour
 			var sorted = _stepMs.OrderBy(v => v).ToList();
 			row.Set("step_ms_mean", (float)_stepMs.Average());
 			row.Set("step_ms_p95", (float)sorted[Math.Min(sorted.Count - 1, (int)(0.95 * sorted.Count))]);
+		}
+		if (_sceneResidual.Any)
+		{
+			row.Set("res_scene_pos_rms", _sceneResidual.PositionRms);
+			row.Set("res_scene_pos_max", _sceneResidual.positionMax);
+			row.Set("res_scene_vel_rms", _sceneResidual.VelocityRms);
+			row.Set("res_scene_vel_max", _sceneResidual.velocityMax);
+		}
+		if (_articulationResidual.Any)
+		{
+			row.Set("res_art_pos_rms", _articulationResidual.PositionRms);
+			row.Set("res_art_pos_max", _articulationResidual.positionMax);
 		}
 		_rows.Add(row);
 		Debug.Log(LogPrefix + string.Join(",", Columns.Select(c => c + "=" + (row.values.TryGetValue(c, out var v) ? v : ""))));
