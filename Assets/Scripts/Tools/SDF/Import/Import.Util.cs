@@ -376,8 +376,8 @@ namespace SDFormat
 						var offsetPos = UE.Quaternion.Inverse(parentLink.rotation) * (childRoot.position - parentLink.position);
 						var offsetRot = UE.Quaternion.Inverse(parentLink.rotation) * childRoot.rotation;
 
-						childArticulationBody.immovable = true;
-
+						// The island root stays a dynamic body: the follower teleports it and copies the parent's
+						// velocity every step, so contacts (e.g. a grasped object) see the hand moving with the arm.
 						var follower = childRoot.gameObject.AddComponent<Helper.KinematicIslandFollower>();
 						follower.Initialize(parentLink, offsetPos, offsetRot);
 					}
