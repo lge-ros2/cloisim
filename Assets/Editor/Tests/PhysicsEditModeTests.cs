@@ -12,6 +12,7 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using PhysX5Info = Lge.PhysicsBackend.PhysX5.PhysicsBackendInfo;
+using PhysX5Native = Lge.PhysicsBackend.PhysX5.PhysX5Native;
 
 namespace CLOiSim.Tests.EditMode
 {
@@ -548,6 +549,116 @@ namespace CLOiSim.Tests.EditMode
 			{
 				// Built-in PhysX 4 wraps the position.
 				Assert.That(Mathf.Abs(position), Is.LessThanOrEqualTo(Mathf.PI + 1e-3f));
+			}
+		}
+	}
+
+	// The PhysX 5 side channel names backend objects by the Unity EntityId of their component. These check that
+	// the id C# reads (EntityId.ToULong(GetEntityId())) is the one the backend reads from the engine object.
+	[Category("PhysicsSimulation")]
+	public class PhysX5SideChannelTests
+	{
+		private Scene _scene;
+		private PhysicsScene _physics;
+
+		[SetUp]
+		public void SetUp()
+		{
+			if (!PhysX5Info.IsActive)
+			{
+				Assert.Ignore("PhysX 5 is not the active backend.");
+			}
+			Assert.That(PhysX5Native.IsAvailable, Is.True,
+				"PhysX 5 is active but its library has no side channel: reinstall the native plugin and restart the editor.");
+			_scene = EditorSceneManager.NewPreviewScene();
+			_physics = _scene.GetPhysicsScene();
+		}
+
+		[TearDown]
+		public void TearDown()
+		{
+			if (_scene.IsValid())
+			{
+				EditorSceneManager.ClosePreviewScene(_scene);
+			}
+		}
+
+		private GameObject Spawn(in string name, in Vector3 position)
+		{
+			var go = new GameObject(name);
+			SceneManager.MoveGameObjectToScene(go, _scene);
+			go.transform.position = position;
+			return go;
+		}
+
+		[Test]
+		public void RigidbodyAndCollider_MapToBodyAndShape()
+		{
+			var box = Spawn("box", new Vector3(0, 1, 0));
+			var collider = box.AddComponent<BoxCollider>();
+			var body = box.AddComponent<Rigidbody>();
+			var floorCollider = Spawn("floor", Vector3.zero).AddComponent<BoxCollider>();
+			_physics.Simulate(0.01f);
+
+			Assert.That(PhysX5Native.FindObject(collider), Is.EqualTo(PhysX5Native.ObjectKind.Shape));
+			Assert.That(PhysX5Native.FindObject(floorCollider), Is.EqualTo(PhysX5Native.ObjectKind.Shape));
+			Assert.That(PhysX5Native.FindObject(body), Is.EqualTo(PhysX5Native.ObjectKind.Body));
+			Assert.That(PhysX5Native.FindObject(box.transform), Is.EqualTo(PhysX5Native.ObjectKind.None),
+				"a component without a backend object must not match");
+		}
+
+		[Test]
+		public void ArticulationBodies_MapToLinks()
+		{
+			var root = Spawn("robot", Vector3.zero);
+			var rootBody = root.AddComponent<ArticulationBody>();
+			rootBody.immovable = true;
+
+			var child = new GameObject("link");
+			child.transform.SetParent(root.transform, false);
+			child.transform.localPosition = new Vector3(0, 0, 1);
+			var childCollider = child.AddComponent<BoxCollider>();
+			var childBody = child.AddComponent<ArticulationBody>();
+			childBody.jointType = ArticulationJointType.RevoluteJoint;
+			_physics.Simulate(0.01f);
+
+			Assert.That(PhysX5Native.FindObject(rootBody), Is.EqualTo(PhysX5Native.ObjectKind.Link));
+			Assert.That(PhysX5Native.FindObject(childBody), Is.EqualTo(PhysX5Native.ObjectKind.Link));
+			Assert.That(PhysX5Native.FindObject(childCollider), Is.EqualTo(PhysX5Native.ObjectKind.Shape));
+		}
+
+		// Two overlapping free articulations push each other apart unless they share a collision group (how the SDF
+		// import keeps a split-off island from colliding with the model it came from).
+		[Test]
+		public void SharedCollisionGroup_StopsArticulationsColliding([Values(false, true)] bool shared)
+		{
+			ArticulationBody MakeBox(string name, float x)
+			{
+				var go = Spawn(name, new Vector3(x, 5, 0));
+				go.AddComponent<BoxCollider>().size = new Vector3(0.2f, 0.2f, 0.2f);
+				var body = go.AddComponent<ArticulationBody>();
+				body.useGravity = false;
+				return body;
+			}
+			var a = MakeBox("a", 0f);
+			var b = MakeBox("b", 0.1f);
+			// before the first step: the backend objects exist as soon as the bodies are enabled
+			if (shared)
+			{
+				Assert.That(PhysX5Native.ShareCollisionGroup(b, a), Is.EqualTo(PhysX5Native.Result.Ok));
+			}
+			for (var i = 0; i < 50; i++)
+			{
+				_physics.Simulate(0.01f);
+			}
+			var separation = b.transform.position.x - a.transform.position.x;
+			if (shared)
+			{
+				Assert.That(separation, Is.EqualTo(0.1f).Within(1e-3f), "articulations sharing a group must pass through each other");
+			}
+			else
+			{
+				Assert.That(separation, Is.GreaterThan(0.19f), "overlapping articulations must push each other apart");
 			}
 		}
 	}

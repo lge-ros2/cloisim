@@ -4,9 +4,9 @@
  * SPDX-License-Identifier: MIT
  */
 
-using System.Linq;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UE = UnityEngine;
 
 namespace SDFormat
@@ -474,11 +474,52 @@ namespace SDFormat
 					}
 				}
 
+				// IgnoreSelfCollision() above registers Physics.IgnoreCollision pairs, which do not reach the PhysX 5
+				// backend: there only the links of one articulation never collide. A split-off island therefore
+				// joins the collision group of the articulation it was split from (needs enabled bodies).
+				if (pendingIslandSplits != null)
+				{
+					foreach (var (parentLink, childRoot, _) in pendingIslandSplits)
+					{
+						ShareIslandCollisionGroup(parentLink, childRoot);
+					}
+				}
+
 				var devices = rootObject.GetComponentsInChildren<Device>();
 				foreach (var device in devices)
 				{
 					device.UpdatePose();
 					// UE.Debug.LogWarning($"{device.DeviceName} {device.GetPose()}");
+				}
+			}
+
+			private static void ShareIslandCollisionGroup(UE.Transform parentLink, UE.Transform childRoot)
+			{
+				if (!Lge.PhysicsBackend.PhysX5.PhysX5Native.IsAvailable)
+				{
+					return;
+				}
+				var island = childRoot.GetComponent<UE.ArticulationBody>();
+				var parent = parentLink.GetComponent<UE.ArticulationBody>();
+				var parentHelper = parentLink.GetComponent<Helper.Link>();
+				if (island == null || parent == null || !island.enabled || !parent.enabled || parentHelper?.RootModel == null)
+				{
+					return;
+				}
+				// Same rule as IgnoreSelfCollision: a pair is ignored when either of its links does not self-collide.
+				var islandLinks = childRoot.GetComponentsInChildren<Helper.Link>();
+				var bodyLinks = parentHelper.RootModel.GetComponentsInChildren<Helper.Link>();
+				if (!islandLinks.All(l => !l.isSelfCollide) && !bodyLinks.All(l => !l.isSelfCollide))
+				{
+					UE.Debug.LogWarning($"[SpecifyPose] '{childRoot.name}': island and model both have self-colliding links; " +
+						"PhysX 5 cannot ignore only some of their pairs, so they keep colliding");
+					return;
+				}
+				var result = Lge.PhysicsBackend.PhysX5.PhysX5Native.ShareCollisionGroup(island, parent);
+				if (result != Lge.PhysicsBackend.PhysX5.PhysX5Native.Result.Ok)
+				{
+					UE.Debug.LogWarning($"[SpecifyPose] '{childRoot.name}': sharing the collision group of '{parentLink.name}' failed ({result}); " +
+						"the island collides with its model");
 				}
 			}
 		}
