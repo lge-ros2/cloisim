@@ -137,3 +137,6 @@ tags
 # Native physics backend copied by the unity-physics-backends installer
 /Assets/Plugins/PhysX5Backend/
 /Assets/Plugins/PhysX5Backend.meta
+# PhysX 4.1 reference backend (development only, copied in by hand)
+/Assets/Plugins/PhysX4RefBackend/
+/Assets/Plugins/PhysX4RefBackend.meta

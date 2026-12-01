@@ -1400,6 +1400,16 @@ public class Main : MonoBehaviour
 
 	public bool IsWorldLoaded => _worldLoaded;
 
+	// Searches this directory for world files first. Only takes effect when called before Start() (e.g. from a
+	// RuntimeInitializeLoadType.AfterSceneLoad callback); used by the physics benchmark for its generated worlds.
+	public void AddWorldRootDirectory(in string path)
+	{
+		if (!string.IsNullOrEmpty(path) && !_worldRootDirectories.Contains(path))
+		{
+			_worldRootDirectories.Insert(0, path);
+		}
+	}
+
 	// Tears the current world down, then reloads the scene; Start() loads the given
 	// world on the fresh scene. Models are cleaned first so articulated ones are
 	// quarantined (parked under the DontDestroyOnLoad root) instead of being

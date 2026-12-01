@@ -35,7 +35,17 @@ namespace SDFormat
 				_localOffsetRotation = localOffsetRotation;
 			}
 
+			public UE.Transform ParentLink => _parentLink;
+			public UE.Pose LocalOffset => new UE.Pose(_localOffsetPosition, _localOffsetRotation);
+
 			void FixedUpdate()
+			{
+				Follow();
+			}
+
+			// One follow step; FixedUpdate does it before every physics step. Callers that step physics
+			// themselves (SimulationMode.Script) call it directly.
+			public void Follow()
 			{
 				if (_articulationBody == null || _parentLink == null)
 				{

@@ -127,3 +127,20 @@ Unity does **not allow multiple instances of the same project**, so `run-editmod
 - Use **run-editmode-tests.sh**
   - For CI / automation
   - When running tests in batchmode (Editor must be closed)
+
+# Physics Benchmark
+
+[run-physics-benchmark.sh](run-physics-benchmark.sh) measures an articulated robot (default `CLOiD_B7`) on one or more physics backends. For each backend it switches `ProjectSettings/DynamicsManager.asset`, generates a world with a floor and N robots, starts the editor in batch mode (`CLOiSim.Benchmarks.PhysicsBenchmarkRunner.Run`) and lets `PhysicsBenchmark` (`Assets/Scripts/Tools/Benchmark/`) write one CSV per backend. `DynamicsManager.asset` is restored when the script exits.
+
+```bash
+./scripts/run-physics-benchmark.sh                                   # physx5 and physx4, 1 robot, every scenario
+./scripts/run-physics-benchmark.sh --backends physx5 --robots 1,4 -- -benchScenarios stand -benchDts 0.01,0.002
+./scripts/run-physics-benchmark.sh --set SolverType=0 --out Logs/Benchmark/pgs   # override a DynamicsManager setting
+```
+
+- Backends: `physx5` (this project's default), `physx4` (Unity built-in), `physx4ref` (PhysX 4.1 build of the PhysX 5 backend glue, development only; needs `Assets/Plugins/PhysX4RefBackend/`).
+- Scenarios: `stand` (PD hold of the model pose on the floor), `stand_centered` (ankle pitch moved so the centre of mass is over the soles), `drop` (5 cm drop), `hang_step` (fixed base, 0.5 rad knee step), `gain_sweep` (`hang_step` with drive gains x1 to x16).
+- Each run starts from the model's own pose and drive targets after a quiet phase in the air, so runs do not depend on each other; built-in PhysX 4 gives bit-identical rows across runs and processes.
+- Columns include step time, falls, maximum pelvis tilt and fall time, pelvis drift, foot slip, joint error, landing acceleration and penetration, and step response (settle time, overshoot, steady-state error).
+- Other arguments after `--`: `-benchIterations`, `-benchStandSeconds`, `-benchModel`, `-benchDumpState` (per-body state at the start of `stand` runs, to find where runs diverge) and the diagnostic switches listed at the top of `PhysicsBenchmark.cs`.
+- The editor must be closed (exclusive project access); the generated world and the backend switch live only for the duration of the script.
