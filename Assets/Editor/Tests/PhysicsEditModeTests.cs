@@ -551,4 +551,231 @@ namespace CLOiSim.Tests.EditMode
 			}
 		}
 	}
+
+	// Shared helpers of the drive tests: CLOiSim revolute joints are 1-DOF spherical joints, so the drive sits on the
+	// axis of the only unlocked DOF.
+	internal static class DriveAxis
+	{
+		public static ArticulationDrive Get(ArticulationBody b)
+			=> b.twistLock != ArticulationDofLock.LockedMotion ? b.xDrive : b.swingYLock != ArticulationDofLock.LockedMotion ? b.yDrive : b.zDrive;
+
+		public static void Set(ArticulationBody b, ArticulationDrive d)
+		{
+			if (b.twistLock != ArticulationDofLock.LockedMotion) b.xDrive = d;
+			else if (b.swingYLock != ArticulationDofLock.LockedMotion) b.yDrive = d;
+			else b.zDrive = d;
+		}
+	}
+
+	// A reset (immovable root teleported, drive and joint state written back) must not keep a later drive target
+	// change from taking effect, also when the reset rebuilds the articulation (immovable toggled).
+	[Category("PhysicsSimulation")]
+	public class DriveTargetAfterResetTests
+	{
+		private const float Step = 0.01f;
+		private Scene _scene;
+		private PhysicsScene _physics;
+
+		[SetUp]
+		public void SetUp()
+		{
+			_scene = EditorSceneManager.NewPreviewScene();
+			_physics = _scene.GetPhysicsScene();
+		}
+
+		[TearDown]
+		public void TearDown()
+		{
+			EditorSceneManager.ClosePreviewScene(_scene);
+		}
+
+		[Test]
+		public void TargetStep_IsFollowedAfterEveryReset([Values(false, true)] bool toggleImmovable)
+		{
+			var root = new GameObject("robot");
+			SceneManager.MoveGameObjectToScene(root, _scene);
+			root.transform.position = new Vector3(0, 2, 0);
+			var rootBody = root.AddComponent<ArticulationBody>();
+			rootBody.immovable = true;
+
+			var link = new GameObject("knee");
+			link.transform.SetParent(root.transform, false);
+			link.transform.localPosition = new Vector3(0, -0.2f, 0);
+			var capsule = link.AddComponent<CapsuleCollider>();
+			capsule.height = 0.4f;
+			capsule.radius = 0.05f;
+			var body = link.AddComponent<ArticulationBody>();
+			body.mass = 3f;
+			body.anchorPosition = new Vector3(0, 0.2f, 0);
+			SDFormat.Implement.Joint.MakeJoint(body, new SDFormat.Joint
+			{
+				Type = SDFormat.JointType.Revolute,
+				Axis = new SDFormat.JointAxis { Xyz = new SDFormat.Math.Vector3d(0, 1, 0), Lower = -0.1, Upper = 2.5, Effort = 300 }
+			});
+			var drive0 = DriveAxis.Get(body);
+			drive0.stiffness = 50f; // per degree
+			drive0.damping = 2f;
+			drive0.forceLimit = 300f;
+			drive0.target = 0f;
+			DriveAxis.Set(body, drive0);
+			_physics.Simulate(Step);
+
+			// step 0.5 rad towards the side with more range
+			var limits = DriveAxis.Get(body);
+			var sign = (limits.upperLimit - limits.target) >= (limits.target - limits.lowerLimit) ? 1f : -1f;
+			var targetDeg = sign * 0.5f * Mathf.Rad2Deg;
+			for (var rep = 0; rep < 4; rep++)
+			{
+				if (toggleImmovable)
+				{
+					rootBody.immovable = false;
+					_physics.Simulate(1e-6f);
+				}
+				rootBody.immovable = true;
+				rootBody.TeleportRoot(new Vector3(0, 2, 0), Quaternion.identity);
+				DriveAxis.Set(body, drive0);
+				body.jointPosition = new ArticulationReducedSpace(0f);
+				body.jointVelocity = new ArticulationReducedSpace(0f);
+				_physics.Simulate(1e-6f);
+
+				for (var s = 0; s < 50; s++) _physics.Simulate(Step);
+				var drive = DriveAxis.Get(body);
+				drive.target = targetDeg;
+				DriveAxis.Set(body, drive);
+				for (var s = 0; s < 150; s++) _physics.Simulate(Step);
+
+				Assert.That(body.jointPosition[0], Is.EqualTo(targetDeg * Mathf.Deg2Rad).Within(0.05f), $"reset {rep}: the knee did not follow the new target");
+			}
+		}
+	}
+
+	// Static friction (mu = 1) holds a pushed box, as a Rigidbody and as an ArticulationBody.
+	[Category("PhysicsSimulation")]
+	public class StaticFrictionTests
+	{
+		private Scene _scene;
+		private PhysicsScene _physics;
+
+		[SetUp]
+		public void SetUp()
+		{
+			_scene = EditorSceneManager.NewPreviewScene();
+			_physics = _scene.GetPhysicsScene();
+		}
+
+		[TearDown]
+		public void TearDown()
+		{
+			EditorSceneManager.ClosePreviewScene(_scene);
+		}
+
+		[Test]
+		public void PushedBox_StaysUnderStaticFriction([Values(false, true)] bool articulation, [Values(0.01f, 0.002f)] float dt)
+		{
+			var material = new PhysicsMaterial { staticFriction = 1f, dynamicFriction = 1f, frictionCombine = PhysicsMaterialCombine.Average };
+			var floor = new GameObject("floor");
+			SceneManager.MoveGameObjectToScene(floor, _scene);
+			floor.transform.position = new Vector3(0, -0.5f, 0);
+			var floorCollider = floor.AddComponent<BoxCollider>();
+			floorCollider.size = new Vector3(20, 1, 20);
+			floorCollider.sharedMaterial = material;
+
+			var box = new GameObject("box");
+			SceneManager.MoveGameObjectToScene(box, _scene);
+			box.transform.position = new Vector3(0, 0.05f, 0);
+			var collider = box.AddComponent<BoxCollider>();
+			collider.size = new Vector3(0.2f, 0.1f, 0.1f);
+			collider.sharedMaterial = material;
+			const float mass = 10f;
+			System.Action<Vector3> push;
+			System.Func<Vector3> position;
+			if (articulation)
+			{
+				var b = box.AddComponent<ArticulationBody>();
+				b.mass = mass;
+				push = f => b.AddForce(f);
+				position = () => b.transform.position;
+			}
+			else
+			{
+				var b = box.AddComponent<Rigidbody>();
+				b.mass = mass;
+				push = f => b.AddForce(f);
+				position = () => b.position;
+			}
+
+			for (var i = 0; i < Mathf.RoundToInt(0.5f / dt); i++) _physics.Simulate(dt); // settle
+			var start = position();
+			foreach (var ratio in new[] { 0.3f, 0.6f, 0.9f }) // horizontal force / weight, all below mu
+			{
+				for (var i = 0; i < Mathf.RoundToInt(1f / dt); i++)
+				{
+					push(new Vector3(ratio * mass * 9.81f, 0, 0));
+					_physics.Simulate(dt);
+				}
+				Assert.That((position() - start).x, Is.LessThan(0.01f), $"the box slid at F/mg = {ratio}");
+			}
+		}
+	}
+
+	// A drive cannot exert more than its force limit: a stiff drive limited to tau accelerates a hinged arm at
+	// tau / I at most.
+	[Category("PhysicsSimulation")]
+	public class DriveForceLimitTests
+	{
+		private Scene _scene;
+		private PhysicsScene _physics;
+
+		[SetUp]
+		public void SetUp()
+		{
+			_scene = EditorSceneManager.NewPreviewScene();
+			_physics = _scene.GetPhysicsScene();
+		}
+
+		[TearDown]
+		public void TearDown()
+		{
+			EditorSceneManager.ClosePreviewScene(_scene);
+		}
+
+		[Test]
+		public void ForceLimit_BoundsDriveTorque([Values(2f, 5f)] float forceLimit, [Values(0.01f, 0.002f)] float dt)
+		{
+			var root = new GameObject("root");
+			SceneManager.MoveGameObjectToScene(root, _scene);
+			var rootBody = root.AddComponent<ArticulationBody>();
+			rootBody.immovable = true;
+
+			var arm = new GameObject("arm");
+			arm.transform.SetParent(root.transform, false);
+			var box = arm.AddComponent<BoxCollider>();
+			box.size = new Vector3(0.05f, 0.05f, 0.05f);
+			box.center = new Vector3(0, 0, 0.5f); // hinge at the link origin, the mass 0.5 m out
+			var body = arm.AddComponent<ArticulationBody>();
+			body.mass = 2f;
+			SDFormat.Implement.Joint.MakeJoint(body, new SDFormat.Joint
+			{
+				Type = SDFormat.JointType.Revolute,
+				Axis = new SDFormat.JointAxis { Xyz = new SDFormat.Math.Vector3d(0, 1, 0), Lower = -3, Upper = 3 }
+			});
+			body.linearDamping = 0f;
+			body.angularDamping = 0f;
+			var drive = DriveAxis.Get(body);
+			drive.stiffness = 1000f;
+			drive.damping = 0f;
+			drive.forceLimit = forceLimit;
+			drive.target = 0f;
+			DriveAxis.Set(body, drive);
+			_physics.Simulate(dt);
+
+			// I about the hinge = m r^2 = 0.5 kg m^2: a saturated drive turns the arm by 0.5 (limit / I) t^2.
+			drive.target = 1f * Mathf.Rad2Deg;
+			DriveAxis.Set(body, drive);
+			const float t = 0.25f;
+			for (var i = 0; i < Mathf.RoundToInt(t / dt); i++) _physics.Simulate(dt);
+			var expected = 0.5f * forceLimit / 0.5f * t * t;
+			Assert.That(Mathf.Abs(body.jointPosition[0]), Is.EqualTo(expected).Within(0.2f * expected + 0.02f));
+		}
+	}
 }
