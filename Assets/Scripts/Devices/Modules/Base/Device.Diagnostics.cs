@@ -35,15 +35,27 @@ public abstract partial class Device
 		_diagPublishHz = _diagPublishCount / elapsedSeconds;
 		var message = $"[Device:{_deviceName}] publishHz={_diagPublishHz:F1} (target={UpdateRate:F0}) msgs={_diagPublishCount}/{elapsedSeconds:F1}s";
 
-		if (UpdateRate > 0 && _diagPublishHz < UpdateRate * DEVICE_DIAG_UNDER_RATE_RATIO)
+		var underRate = UpdateRate > 0 && _diagPublishHz < UpdateRate * DEVICE_DIAG_UNDER_RATE_RATIO;
+
+		// Warn only when the rate drops under the threshold and log once when it recovers;
+		// a device that stays under rate does not repeat the warning every interval.
+		if (underRate && !_diagUnderRate)
 		{
-			Debug.LogWarning(message);
+			Debug.LogWarning(message + " (under rate, repeats suppressed until it recovers)");
+		}
+		else if (!underRate && _diagUnderRate)
+		{
+			Debug.Log(message + " (recovered)");
 		}
 		else if (s_verboseRateLog)
 		{
 			Debug.Log(message);
 		}
+		_diagUnderRate = underRate;
 	}
+
+	// Last reported state, TX thread only.
+	private bool _diagUnderRate = false;
 	#endregion
 
 	#region PROFILER
