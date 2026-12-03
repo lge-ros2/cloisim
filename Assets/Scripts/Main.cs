@@ -671,6 +671,10 @@ public class Main : MonoBehaviour
 		// refer to https://thomas.trocha.com/blog/netmq-on-unity3d/
 		AsyncIO.ForceDotNet.Force();
 
+		// NetMQ's default GC buffer pool allocates a new byte[] for every sent frame.
+		// Pool frames up to 32 MB, holding at most 256 MB of pooled buffers.
+		BufferPool.SetCustomBufferPool(new ConcurrentBufferPool(256L * 1024 * 1024, 32 * 1024 * 1024));
+
 		QualitySettings.vSyncCount = 0;
 		Application.targetFrameRate = 60;
 		OnDemandRendering.renderFrameInterval = 1;
