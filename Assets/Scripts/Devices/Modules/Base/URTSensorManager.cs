@@ -231,12 +231,24 @@ public partial class URTSensorManager : MonoBehaviour
 	// Before mutating an index (always the background one) we check its own fence
 	// to ensure the GPU has finished any previous traces against it (from whenever
 	// IT was active).
-	private static readonly bool s_graphicsFenceSupported = SystemInfo.supportsGraphicsFence;
+	// Read lazily: SystemInfo is main-thread only, and the static constructor can run on
+	// FreezeWatchdog's thread (DumpDiagHistory), which would poison the type for the session.
+	private static int s_graphicsFenceSupported = -1; // -1 = not read yet
+
+	private static bool GraphicsFenceSupported
+	{
+		get
+		{
+			if (s_graphicsFenceSupported < 0)
+				s_graphicsFenceSupported = SystemInfo.supportsGraphicsFence ? 1 : 0;
+			return s_graphicsFenceSupported == 1;
+		}
+	}
 
 	// GraphicsFences only in play mode. In edit mode (EditMode tests) nothing is being rendered, and on Vulkan a
 	// fence created then is recorded into a command buffer that may not exist, which crashed the editor's
 	// GfxDevice worker (vk::CommandBuffer::QueueEvent). The frame-count fallback is used instead.
-	private static bool UseGraphicsFence => s_graphicsFenceSupported && Application.isPlaying;
+	private static bool UseGraphicsFence => Application.isPlaying && GraphicsFenceSupported;
 	private readonly GraphicsFence[] _traceFences = new GraphicsFence[2];
 	private readonly bool[] _hasTraceFence = new bool[2];
 	// No-fence fallback: frame number of the most recent trace against that index.
