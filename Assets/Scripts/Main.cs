@@ -99,6 +99,10 @@ public class Main : MonoBehaviour
 	// (see DestroyComponentsStaggered). Loads and full cleans wait for it to drain.
 	private int _pendingModelTeardowns = 0;
 	private const int TeardownComponentsPerFrame = 1;
+	// Plugins/devices DestroyComponentsStaggered has not reached yet. Main is a scene
+	// object, so a scene reload stops that coroutine while these live on under the
+	// DontDestroyOnLoad root, holding their ports and transports; ReloadScene destroys them.
+	private readonly List<Component> _pendingTeardownComponents = new();
 	private TeleportOperation _pendingTeleportOperation;
 
 	private string _pendingModelInfoQuery = null;
@@ -248,8 +252,6 @@ public class Main : MonoBehaviour
 			return;
 		}
 
-		Device.DrainReadbacksForTeardown();
-
 		foreach (var unit in units)
 		{
 			if (unit == null)
@@ -331,8 +333,6 @@ public class Main : MonoBehaviour
 			return;
 		}
 
-		Device.DrainReadbacksForTeardown();
-
 		NeutralizeForQuarantine(modelRoot, staggered);
 
 		// Rename so a re-import of the same model name does not collide, and park it
@@ -409,6 +409,7 @@ public class Main : MonoBehaviour
 		}
 
 		_pendingModelTeardowns++;
+		_pendingTeardownComponents.AddRange(components);
 		var stopwatch = System.Diagnostics.Stopwatch.StartNew();
 		var frames = 0;
 		var maxFrameMs = 0f;
@@ -416,9 +417,11 @@ public class Main : MonoBehaviour
 		{
 			for (var i = 0; i < components.Count; i++)
 			{
-				if (components[i] != null)
+				var component = components[i];
+				_pendingTeardownComponents.Remove(component);
+				if (component != null)
 				{
-					Destroy(components[i]);
+					Destroy(component);
 				}
 
 				// Destroy() runs OnDestroy at the end of this frame; the delta of the
@@ -1471,6 +1474,17 @@ public class Main : MonoBehaviour
 	{
 		_isResetting = true;
 		SuppressPhysicsDebugContacts("reloading the scene");
+
+		// LoadScene completes next frame, so these OnDestroy calls run before it.
+		foreach (var component in _pendingTeardownComponents)
+		{
+			if (component != null)
+			{
+				Destroy(component);
+			}
+		}
+		_pendingTeardownComponents.Clear();
+
 		SceneManager.LoadScene(SceneManager.GetActiveScene().name);
 		_isResetting = false;
 	}
@@ -1553,11 +1567,8 @@ public class Main : MonoBehaviour
 		// future reset — Ctrl+R or the WebSocket service — is silently rejected).
 		try
 		{
-			// Quiesce the GPU for sensor work before the scene is repositioned:
-			// finish any in-flight AsyncGPUReadback (and thus the dispatches that feed
-			// them) so nothing still references the URT acceleration structure.
-			Device.DrainReadbacksForTeardown();
-
+			// No GPU drain here: Device.DrainReadbacksForTeardown() never blocks outside
+			// quit. In-flight URT work is guarded by URTSensorManager.ResetScene() below.
 			_simulationWorld?.SignalReset();
 
 			_transformGizmo?.ClearTargets();

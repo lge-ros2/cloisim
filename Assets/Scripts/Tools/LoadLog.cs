@@ -31,6 +31,7 @@ public static class LoadLog
 	public static void Add(string section, string line, UE.LogType type = UE.LogType.Log)
 	{
 		string overflow = null;
+		var overflowType = UE.LogType.Log;
 		lock (_lock)
 		{
 			if (!_sections.TryGetValue(section, out var entry))
@@ -49,13 +50,21 @@ public static class LoadLog
 			if (entry.Count >= MaxLinesPerSection)
 			{
 				overflow = Format(section, entry, null);
+				overflowType = entry.Type;
 				_sections.Remove(section);
 			}
 		}
 
 		if (overflow != null)
 		{
-			UE.Debug.Log(overflow);
+			if (overflowType == UE.LogType.Log)
+			{
+				UE.Debug.Log(overflow);
+			}
+			else
+			{
+				UE.Debug.LogWarning(overflow);
+			}
 		}
 	}
 

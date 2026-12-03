@@ -93,6 +93,11 @@ public static class VHACD
 				}
 			}
 
+			if (directory == "~" || directory.StartsWith("~/") || directory.StartsWith("~\\"))
+			{
+				directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), directory.Substring(1).TrimStart('/', '\\'));
+			}
+
 			_diskCache = new VhacdCache(directory);
 			_diskCache.TrimInBackground();
 		}

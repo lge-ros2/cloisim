@@ -117,10 +117,10 @@ for backend in "${backend_list[@]}"; do
     log="${OUT_DIR}/unity_${backend}_${count}.log"
     echo "== ${backend} (id ${id}), ${count} robot(s) -> ${log}"
     set +e
+    # No -nographics: Main refuses to load a world without AsyncGPUReadback support.
     CLOISIM_WORLD_PATH="${WORK_DIR}" \
     CLOISIM_MODEL_PATH="${MODEL_PATH}" \
     CLOISIM_SERVICE_PORT="$((20000 + RANDOM % 20000))" \
-    # No -nographics: Main refuses to load a world without AsyncGPUReadback support.
     timeout "${BENCH_TIMEOUT:-3600}" "${UNITY_EDITOR}" -batchmode -projectPath "${PROJECT_ROOT}" \
       -executeMethod CLOiSim.Benchmarks.PhysicsBenchmarkRunner.Run -logFile "${log}" \
       -world "${world}" -benchWorldDir "${WORK_DIR}" -physicsBenchmark "${OUT_DIR}" -benchModel "${MODEL}" -benchTag "${backend}_n${count}" \

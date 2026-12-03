@@ -231,6 +231,9 @@ public class SensorRenderManager : MonoBehaviour
 		// OnDestroy runs. Without this, GPU resources freed in OnDestroy
 		// can be accessed by the GfxDevice thread → SIGSEGV.
 		// (skips the blocking wait entirely when nothing is in flight)
+		// The drain only blocks once the shutdown flag is set, and Main.OnApplicationQuit
+		// (which also sets it) is not guaranteed to run before this one.
+		Device.SignalShuttingDown();
 		Device.DrainReadbacksForTeardown();
 	}
 

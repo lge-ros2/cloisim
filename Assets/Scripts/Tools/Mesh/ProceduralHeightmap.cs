@@ -27,7 +27,7 @@ public static class ProceduralHeightmap
 		// Debug.Log("Terrain width,height=" + terrainWidth + ", " + terrainHeight);
 		var heightValues = terrainData.GetHeights(0, 0, terrainWidth, terrainHeight);
 
-		var pixels = heightmapTexture.GetPixels32();
+		var pixels = heightmapTexture.GetPixels();
 		var textureWidth = heightmapTexture.width;
 		var textureHeight = heightmapTexture.height;
 
@@ -42,7 +42,7 @@ public static class ProceduralHeightmap
 					break;
 
 				var pixel = pixels[(terrainX % textureHeight) * textureWidth + (terrainY % textureWidth)];
-				heightValues[terrainX, terrainY] = (0.299f * pixel.r + 0.587f * pixel.g + 0.114f * pixel.b) / 255f;
+				heightValues[terrainX, terrainY] = (0.299f * pixel.r + 0.587f * pixel.g + 0.114f * pixel.b);
 				// Debug.Log(heightValues[terrainX, terrainY]);
 			}
 		}

@@ -119,6 +119,7 @@ public static partial class MeshLoader
 		if (_prefetchCts != null)
 		{
 			_prefetchCts.Cancel();
+			_prefetchCts.Dispose();
 		}
 
 		_prefetchCts = null;

@@ -95,7 +95,7 @@ public class WorldImporter : MonoBehaviour
 
 	void LateUpdate()
 	{
-		if (Keyboard.current[Key.Escape].wasReleasedThisFrame)
+		if (Keyboard.current != null && Keyboard.current[Key.Escape].wasReleasedThisFrame)
 		{
 			if (_worldConfirmOverlay.style.display == DisplayStyle.Flex)
 			{

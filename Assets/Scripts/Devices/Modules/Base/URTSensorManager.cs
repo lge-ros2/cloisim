@@ -541,6 +541,14 @@ public partial class URTSensorManager : MonoBehaviour
 
 		inst._registeredCameras.Remove(cameraInstanceId);
 
+		// GPU resources stay, but drop the ID map so deleted models' Transforms are not
+		// kept alive. Force a full re-gather so instance IDs match the fresh map.
+		if (inst._registeredCameras.Count == 0)
+		{
+			s_selfExclusionIds.Clear();
+			MarkSceneDirty();
+		}
+
 		Debug.Log($"[URTSensorManager] Unregistered camera {cameraInstanceId}, remaining={inst._registeredCameras.Count}");
 	}
 

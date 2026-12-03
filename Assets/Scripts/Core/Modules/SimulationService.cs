@@ -107,7 +107,10 @@ public class SimulationService : IDisposable
 	{
 		var server = new WebSocketServer(port)
 		{
-			ReuseAddress = true,
+			// On Windows SO_REUSEADDR lets a second instance bind a port that is already
+			// listening, so AddressAlreadyInUse never fires and the port retry above breaks.
+			ReuseAddress = Application.platform != RuntimePlatform.WindowsEditor &&
+				Application.platform != RuntimePlatform.WindowsPlayer,
 			KeepClean = true,
 			WaitTime = TimeSpan.FromMilliseconds(5000)
 		};
