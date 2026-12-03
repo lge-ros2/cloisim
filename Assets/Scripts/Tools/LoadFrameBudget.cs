@@ -31,14 +31,9 @@ public static class LoadFrameBudget
 
 	private static double ReadBudgetMs()
 	{
-		var text = Environment.GetEnvironmentVariable("CLOISIM_LOAD_FRAME_BUDGET_MS");
-		if (!string.IsNullOrEmpty(text) &&
-			double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var value) &&
-			value > 0)
-		{
-			return value;
-		}
-		return DefaultBudgetMs;
+		return CLOiSimEnv.TryGetDouble(CLOiSimEnv.LoadFrameBudgetMs, out var value) && value > 0
+			? value
+			: DefaultBudgetMs;
 	}
 
 	/// <summary>Main-thread milliseconds spent in the current frame so far.</summary>

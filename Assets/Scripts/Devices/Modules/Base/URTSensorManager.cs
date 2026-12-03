@@ -828,7 +828,7 @@ public partial class URTSensorManager : MonoBehaviour
 	/// </summary>
 	private static RayTracingBackend SelectBackend()
 	{
-		var pref = (Environment.GetEnvironmentVariable("CLOISIM_URT_BACKEND") ?? string.Empty).Trim().ToLowerInvariant();
+		var pref = (CLOiSimEnv.Get(CLOiSimEnv.UrtBackend) ?? string.Empty).Trim().ToLowerInvariant();
 
 		if (string.IsNullOrEmpty(pref))
 		{

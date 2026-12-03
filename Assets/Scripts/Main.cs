@@ -587,11 +587,9 @@ public class Main : MonoBehaviour
 
 	private void GetResourcesPaths()
 	{
-		var separator = new char[] { ':' };
 #if UNITY_EDITOR
 #else
-		var filePathEnv = Environment.GetEnvironmentVariable("CLOISIM_FILES_PATH");
-		var filePaths = filePathEnv?.Split(separator, StringSplitOptions.RemoveEmptyEntries);
+		var filePaths = CLOiSimEnv.GetPathList(CLOiSimEnv.FilesPath);
 
 		if (filePaths == null)
 		{
@@ -604,8 +602,7 @@ public class Main : MonoBehaviour
 			Debug.Log("Files Directory Paths: " + String.Join(", ", _fileRootDirectories));
 		}
 
-		var modelPathEnv = Environment.GetEnvironmentVariable("CLOISIM_MODEL_PATH");
-		var modelPaths = modelPathEnv?.Split(separator, StringSplitOptions.RemoveEmptyEntries);
+		var modelPaths = CLOiSimEnv.GetPathList(CLOiSimEnv.ModelPath);
 
 		if (modelPaths == null)
 		{
@@ -618,8 +615,7 @@ public class Main : MonoBehaviour
 			Debug.Log("Models Directory Paths: " + String.Join(", ", _modelRootDirectories ));
 		}
 
-		var worldPathEnv = Environment.GetEnvironmentVariable("CLOISIM_WORLD_PATH");
-		var worldPaths = worldPathEnv?.Split(separator, StringSplitOptions.RemoveEmptyEntries);
+		var worldPaths = CLOiSimEnv.GetPathList(CLOiSimEnv.WorldPath);
 
 		if (worldPaths == null)
 		{
@@ -717,9 +713,8 @@ public class Main : MonoBehaviour
 		OnDemandRendering.renderFrameInterval = 1;
 
 		// Debug.Log(QualitySettings.GetQualityLevel());
-		var qualityLevel = Environment.GetEnvironmentVariable("CLOISIM_QUALITY");
 		var qualityLevelIndex = 3; // Very High Quality Preset
-		if (!string.IsNullOrEmpty(qualityLevel) && int.TryParse(qualityLevel, out var parsedQuality))
+		if (CLOiSimEnv.TryGetInt(CLOiSimEnv.Quality, out var parsedQuality))
 		{
 			qualityLevelIndex = Mathf.Clamp(parsedQuality, 0, 4);
 		}

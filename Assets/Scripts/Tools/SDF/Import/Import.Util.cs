@@ -442,7 +442,7 @@ namespace SDFormat
 				// Optional breadcrumb: the last line logged before a native set_enabled
 				// SIGSEGV identifies the offending body. Off by default (one line per body
 				// per import); enable with CLOISIM_AB_DEBUG=1 if the crash recurs.
-				var abDebug = Environment.GetEnvironmentVariable("CLOISIM_AB_DEBUG") == "1";
+				var abDebug = CLOiSimEnv.IsSet(CLOiSimEnv.ArticulationDebug);
 
 				foreach (var body in articulationBodies)
 				{

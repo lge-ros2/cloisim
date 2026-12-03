@@ -44,23 +44,23 @@ namespace CLOiSim.EditorTools
 			}
 		}
 
-		// Keep in sync with Release/README.md "Optional Environment Variables".
+		// Names come from CLOiSimEnv; keep descriptions in sync with Release/README.md.
 		// CLOISIM_FILES/MODEL/WORLD_PATH are left out: the editor ignores them.
 		public static readonly Variable[] Variables =
 		{
-			new("CLOISIM_DEVICE_HZ_LOG", "1", "off", "Log every device publishHz and [PROF] report (editor only)"),
-			new("CLOISIM_AB_DEBUG", "1", "off", "Log every ArticulationBody during import"),
-			new("CLOISIM_SERVICE_PORT", null, "8080", "WebSocket service port"),
-			new("CLOISIM_QUALITY", null, "3", "Graphics quality preset 0-4"),
-			new("CLOISIM_URT_BACKEND", null, "compute (Linux/Vulkan) / auto", "compute, hardware or auto"),
-			new("CLOISIM_LOAD_FRAME_BUDGET_MS", null, "33", "Main-thread ms per frame while loading"),
-			new("CLOISIM_MESH_PARSE_JOBS", null, "CPU cores / 2", "Mesh parse worker threads"),
-			new("CLOISIM_VHACD_JOBS", null, "CPU cores / 2 (2-4)", "Concurrent V-HACD decompositions"),
-			new("CLOISIM_VHACD_RESOLUTION", null, "100000", "V-HACD voxel resolution"),
-			new("CLOISIM_VHACD_MAX_HULLS", null, "32", "Max convex hulls per mesh"),
+			new(CLOiSimEnv.DeviceHzLog, "1", "off", "Log every device publishHz and [PROF] report (editor only)"),
+			new(CLOiSimEnv.ArticulationDebug, "1", "off", "Log every ArticulationBody during import"),
+			new(CLOiSimEnv.ServicePort, null, "8080", "WebSocket service port"),
+			new(CLOiSimEnv.Quality, null, "3", "Graphics quality preset 0-4"),
+			new(CLOiSimEnv.UrtBackend, null, "compute (Linux/Vulkan) / auto", "compute, hardware or auto"),
+			new(CLOiSimEnv.LoadFrameBudgetMs, null, "33", "Main-thread ms per frame while loading"),
+			new(CLOiSimEnv.MeshParseJobs, null, "CPU cores / 2", "Mesh parse worker threads"),
+			new(CLOiSimEnv.VhacdJobs, null, "CPU cores / 2 (2-4)", "Concurrent V-HACD decompositions"),
+			new(CLOiSimEnv.VhacdResolution, null, "100000", "V-HACD voxel resolution"),
+			new(CLOiSimEnv.VhacdMaxHulls, null, "32", "Max convex hulls per mesh"),
 			// The cache is on by default, so the useful switch is turning it off (=0).
-			new("CLOISIM_VHACD_CACHE", "0", "on", "Check to DISABLE the V-HACD disk cache"),
-			new("CLOISIM_VHACD_CACHE_DIR", null, "~/.cache/cloisim/vhacd", "V-HACD disk cache directory"),
+			new(CLOiSimEnv.VhacdCache, "0", "on", "Check to DISABLE the V-HACD disk cache"),
+			new(CLOiSimEnv.VhacdCacheDir, null, "~/.cache/cloisim/vhacd", "V-HACD disk cache directory"),
 		};
 
 		private const string SessionCapturedKey = "CLOiSim.Env.LaunchValuesCaptured";

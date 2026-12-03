@@ -46,13 +46,9 @@ public static partial class MeshLoader
 
 	private static int ReadParseJobs()
 	{
-		var defaultValue = Math.Max(1, Environment.ProcessorCount / 2);
-		var text = Environment.GetEnvironmentVariable("CLOISIM_MESH_PARSE_JOBS");
-		if (!string.IsNullOrEmpty(text) && int.TryParse(text, out var value))
-		{
-			return Math.Max(1, value);
-		}
-		return defaultValue;
+		return CLOiSimEnv.TryGetInt(CLOiSimEnv.MeshParseJobs, out var value)
+			? Math.Max(1, value)
+			: Math.Max(1, Environment.ProcessorCount / 2);
 	}
 
 	/// <summary>

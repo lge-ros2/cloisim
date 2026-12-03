@@ -14,7 +14,7 @@ public class SimulationService : IDisposable
 	public static readonly string SUCCESS = "ok";
 	public static readonly string FAIL = "fail";
 	public static readonly string Delimiter = "!%!";
-	public static readonly string SERVICE_PORT_ENVIRONMENT_NAME = "CLOISIM_SERVICE_PORT";
+	public static readonly string SERVICE_PORT_ENVIRONMENT_NAME = CLOiSimEnv.ServicePort;
 	private const string BenignHandshakeReadFailure = "The header cannot be read from the data source.";
 	private const int MaxPortRetry = 100;
 
@@ -28,7 +28,7 @@ public class SimulationService : IDisposable
 
 	public SimulationService(in int defaultWebSocketServicePort = SimServicePaths.DefaultPort)
 	{
-		var envServicePort = Environment.GetEnvironmentVariable(SERVICE_PORT_ENVIRONMENT_NAME);
+		var envServicePort = CLOiSimEnv.Get(SERVICE_PORT_ENVIRONMENT_NAME);
 		if (string.IsNullOrEmpty(envServicePort))
 		{
 			_servicePort = defaultWebSocketServicePort;

@@ -29,7 +29,7 @@ public static class VHACD
 
 	// Limits the number of concurrent native decompositions. V-HACD itself is multi-threaded
 	// (asyncACD), so a small default avoids CPU oversubscription.
-	private static readonly int MaxConcurrentJobs = ReadEnvInt("CLOISIM_VHACD_JOBS", Mathf.Clamp(Environment.ProcessorCount / 2, 2, 4), 1);
+	private static readonly int MaxConcurrentJobs = ReadEnvInt(CLOiSimEnv.VhacdJobs, Mathf.Clamp(Environment.ProcessorCount / 2, 2, 4), 1);
 	private static readonly SemaphoreSlim _gate = new(MaxConcurrentJobs, MaxConcurrentJobs);
 
 	private static readonly HullData[] EmptyHulls = new HullData[0];
@@ -43,19 +43,14 @@ public static class VHACD
 	private static VhacdParameters CreateDefaultParams()
 	{
 		var parameters = VhacdParameters.Default;
-		parameters.Resolution = (uint)ReadEnvInt("CLOISIM_VHACD_RESOLUTION", (int)parameters.Resolution, 1);
-		parameters.MaxConvexHulls = (uint)ReadEnvInt("CLOISIM_VHACD_MAX_HULLS", (int)parameters.MaxConvexHulls, 1);
+		parameters.Resolution = (uint)ReadEnvInt(CLOiSimEnv.VhacdResolution, (int)parameters.Resolution, 1);
+		parameters.MaxConvexHulls = (uint)ReadEnvInt(CLOiSimEnv.VhacdMaxHulls, (int)parameters.MaxConvexHulls, 1);
 		return parameters;
 	}
 
 	private static int ReadEnvInt(string name, int defaultValue, int minValue)
 	{
-		var text = Environment.GetEnvironmentVariable(name);
-		if (!string.IsNullOrEmpty(text) && int.TryParse(text, out var value))
-		{
-			return Mathf.Max(value, minValue);
-		}
-		return defaultValue;
+		return CLOiSimEnv.TryGetInt(name, out var value) ? Mathf.Max(value, minValue) : defaultValue;
 	}
 
 	private static VhacdCache GetDiskCache()
@@ -68,12 +63,12 @@ public static class VHACD
 
 		try
 		{
-			if (Environment.GetEnvironmentVariable("CLOISIM_VHACD_CACHE") == "0")
+			if (CLOiSimEnv.IsSet(CLOiSimEnv.VhacdCache, "0"))
 			{
 				return null;
 			}
 
-			var directory = Environment.GetEnvironmentVariable("CLOISIM_VHACD_CACHE_DIR");
+			var directory = CLOiSimEnv.Get(CLOiSimEnv.VhacdCacheDir);
 			if (string.IsNullOrEmpty(directory))
 			{
 				if (Application.platform == RuntimePlatform.WindowsPlayer ||
