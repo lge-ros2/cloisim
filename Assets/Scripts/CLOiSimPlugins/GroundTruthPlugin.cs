@@ -50,7 +50,7 @@ public class GroundTruthPlugin : CLOiSimPlugin
 	{
 		if (_allLoadedModelList.TryGetValue(modelName, out var model))
 		{
-			if (model != null)
+			if (ObjectTracking.IsInWorld(model != null ? model.transform : null))
 			{
 				return model.gameObject;
 			}

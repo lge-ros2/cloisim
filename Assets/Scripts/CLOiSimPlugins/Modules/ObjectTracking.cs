@@ -19,7 +19,15 @@ public sealed class ObjectTracking
 	private Vector3 _previousFixedPosition;
 	private float _velocitySmoothingFactor = 0.25f;
 
-	public bool IsValid => _rootTransform != null;
+	public bool IsValid => IsInWorld(_rootTransform);
+
+	// Deleted articulated models are quarantined (moved out of the world root) rather
+	// than destroyed, so a non-null Transform alone does not mean the model still exists.
+	public static bool IsInWorld(Transform target)
+	{
+		var worldRoot = Main.WorldRoot;
+		return target != null && worldRoot != null && target.IsChildOf(worldRoot.transform);
+	}
 	public Vector3 Velocity => _velocity;
 	public Vector3 Position => _position;
 	public Quaternion Rotation => _rotation;
