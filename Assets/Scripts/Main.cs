@@ -895,11 +895,22 @@ public class Main : MonoBehaviour
 			_sdfRoot.fileDefaultPaths.AddRange(_fileRootDirectories);
 			_sdfRoot.modelDefaultPaths.AddRange(_modelRootDirectories);
 			_sdfRoot.worldDefaultPaths.AddRange(_worldRootDirectories);
-			_sdfRoot.UpdateResourceModelTable();
 
-			ModelImporter.UpdateUIModelList(_sdfRoot.ResourceModelTable);
+			// Scanning every model/world directory blocks the main thread for seconds on a cold
+			// file cache; that is expected, so do not let the watchdog stop Play mode over it.
+			CLOiSim.Diagnostics.FreezeWatchdog.Suppress();
+			try
+			{
+				_sdfRoot.UpdateResourceModelTable();
 
-			_sdfRoot.UpdateResourceWorldTable();
+				ModelImporter.UpdateUIModelList(_sdfRoot.ResourceModelTable);
+
+				_sdfRoot.UpdateResourceWorldTable();
+			}
+			finally
+			{
+				CLOiSim.Diagnostics.FreezeWatchdog.Restore();
+			}
 
 			if (worldPickerSession && _sdfRoot.ResourceWorldTable.Count > 0)
 			{
