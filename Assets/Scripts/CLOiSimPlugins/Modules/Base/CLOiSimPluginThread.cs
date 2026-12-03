@@ -71,7 +71,21 @@ public class CLOiSimPluginThread : IDisposable
 	{
 		if (function != null)
 		{
-			var thread = new Thread(function)
+			// Registers the thread with the Unity Profiler so it shows up in the Timeline.
+			var body = function;
+			var threadName = $"{(pluginObject as UnityEngine.Object)?.name ?? function.Method.DeclaringType?.Name}.{function.Method.Name}:{targetPortForThread}";
+			var thread = new Thread(param =>
+			{
+				UnityEngine.Profiling.Profiler.BeginThreadProfiling("CLOiSim.Plugin", threadName);
+				try
+				{
+					body(param);
+				}
+				finally
+				{
+					UnityEngine.Profiling.Profiler.EndThreadProfiling();
+				}
+			})
 			{
 				IsBackground = true
 			};

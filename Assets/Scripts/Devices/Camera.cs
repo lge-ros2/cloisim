@@ -20,6 +20,11 @@ namespace SensorDevices
 	{
 		#region Profiling markers
 		private static readonly ProfilerMarker s_ExecuteRenderMarker = new("Camera.ExecuteRender");
+		private static readonly ProfilerMarker s_EnableCamDataMarker = new("Camera.EnableCamData");
+		private static readonly ProfilerMarker s_RenderScaleMarker = new("Camera.RenderScale");
+		private static readonly ProfilerMarker s_CameraRenderMarker = new("Camera.Render");
+		private static readonly ProfilerMarker s_ReadbackRequestMarker = new("Camera.ReadbackRequest");
+		private static readonly ProfilerMarker s_DisableCamDataMarker = new("Camera.DisableCamData");
 		protected static readonly ProfilerMarker s_ImageProcessingMarker = new("Camera.ImageProcessing");
 		private static readonly ProfilerMarker s_ConvertReadbackMarker = new("Camera.ConvertReadback");
 		private static readonly ProfilerMarker s_CopyReadbackMarker = new("Camera.CopyReadback");
@@ -524,7 +529,8 @@ namespace SensorDevices
 		{
 			using (s_ExecuteRenderMarker.Auto())
 			{
-				_universalCamData.enabled = true;
+				using (s_EnableCamDataMarker.Auto())
+					_universalCamData.enabled = true;
 
 				if (_universalCamData.isActiveAndEnabled)
 				{
@@ -537,25 +543,33 @@ namespace SensorDevices
 					var urpAssetToRestore = (UniversalRenderPipelineAsset)null;
 					var prevRenderScale = 0f;
 
-					if (scaleOverride.HasValue &&
-						GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urpAsset)
+					using (s_RenderScaleMarker.Auto())
 					{
-						prevRenderScale = urpAsset.renderScale;
-						if (prevRenderScale != scaleOverride.Value)
+						if (scaleOverride.HasValue &&
+							GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urpAsset)
 						{
-							urpAsset.renderScale = scaleOverride.Value;
-							urpAssetToRestore = urpAsset;
+							prevRenderScale = urpAsset.renderScale;
+							if (prevRenderScale != scaleOverride.Value)
+							{
+								urpAsset.renderScale = scaleOverride.Value;
+								urpAssetToRestore = urpAsset;
+							}
 						}
 					}
 
-					_camSensor.Render();
+					using (s_CameraRenderMarker.Auto())
+						_camSensor.Render();
 
-					if (urpAssetToRestore != null)
+					using (s_RenderScaleMarker.Auto())
 					{
-						urpAssetToRestore.renderScale = prevRenderScale;
+						if (urpAssetToRestore != null)
+						{
+							urpAssetToRestore.renderScale = prevRenderScale;
+						}
 					}
 
 					Device.GpuReadbackBegin();
+					using var readbackRequestScope = s_ReadbackRequestMarker.Auto();
 					AsyncGPUReadback.Request(_camSensor.targetTexture, 0, _readbackDstFormat, (req) => {
 						Device.GpuReadbackEnd();
 						if (req.hasError)
@@ -592,7 +606,8 @@ namespace SensorDevices
 					});
 				}
 
-				_universalCamData.enabled = false;
+				using (s_DisableCamDataMarker.Auto())
+					_universalCamData.enabled = false;
 			}
 		}
 		#endregion // called by SensorRenderManager
