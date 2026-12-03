@@ -297,11 +297,11 @@ public abstract partial class Device : MonoBehaviour
 				break;
 
 			case ModeType.TX_THREAD:
-				_thread = new Thread(ProfiledThread(DeviceThreadTx, $"{DeviceName}.Tx"));
+				_thread = new Thread(ProfiledThread.Wrap("CLOiSim.Device", $"{DeviceName}.Tx", DeviceThreadTx));
 				break;
 
 			case ModeType.RX_THREAD:
-				_thread = new Thread(ProfiledThread(DeviceThreadRx, $"{DeviceName}.Rx"));
+				_thread = new Thread(ProfiledThread.Wrap("CLOiSim.Device", $"{DeviceName}.Rx", DeviceThreadRx));
 				break;
 
 			case ModeType.NONE:
@@ -465,23 +465,6 @@ public abstract partial class Device : MonoBehaviour
 				ProcessReceivedDeviceMessage(receivedMessage);
 			}
 		}
-	}
-
-	// Registers the thread with the Unity Profiler so it shows up in the Timeline.
-	private static ThreadStart ProfiledThread(ThreadStart body, string threadName)
-	{
-		return () =>
-		{
-			UnityEngine.Profiling.Profiler.BeginThreadProfiling("CLOiSim.Device", threadName);
-			try
-			{
-				body();
-			}
-			finally
-			{
-				UnityEngine.Profiling.Profiler.EndThreadProfiling();
-			}
-		};
 	}
 
 	private void DeviceThreadTx()
