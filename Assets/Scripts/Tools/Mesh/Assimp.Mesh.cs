@@ -367,8 +367,11 @@ public static partial class MeshLoader
 
 		if (logs.Length > 0)
 		{
-			logs.Insert(0, "MeshLoader.LoadMaterials() - Implementation logs\n");
-			Debug.LogWarning(logs.ToString());
+			var meshFileName = Path.GetFileName(meshPath);
+			foreach (var line in logs.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries))
+			{
+				LoadLog.Add("MeshLoader.LoadMaterials", $"{meshFileName}: {line.TrimEnd('\r')}", LogType.Warning);
+			}
 		}
 
 		return materials;

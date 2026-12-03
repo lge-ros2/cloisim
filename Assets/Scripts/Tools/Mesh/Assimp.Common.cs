@@ -288,7 +288,7 @@ public static partial class MeshLoader
 		}
 
 #if UNITY_EDITOR
-		Debug.Log($"Importing mesh: {targetPath}");
+		LoadLog.Add("Importing mesh", targetPath);
 #endif
 
 		try {

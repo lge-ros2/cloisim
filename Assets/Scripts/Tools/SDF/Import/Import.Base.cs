@@ -220,7 +220,7 @@ namespace SDFormat
 				finally
 				{
 					MeshLoader.EndPrefetch();
-					Implement.Joint.FlushFindTransformLog(world.Name);
+					LoadLog.Flush(world.Name);
 				}
 			}
 
@@ -239,7 +239,7 @@ namespace SDFormat
 				finally
 				{
 					MeshLoader.EndPrefetch();
-					Implement.Joint.FlushFindTransformLog(model.Name);
+					LoadLog.Flush(model.Name);
 					UE.Debug.Log($"[LoadTime] model '{model.Name}': {loadWatch.Elapsed.TotalSeconds:F2}s over {UE.Time.frameCount - startFrame} frames | {LoadFrameBudget.TakeDiagReport()}");
 				}
 			}

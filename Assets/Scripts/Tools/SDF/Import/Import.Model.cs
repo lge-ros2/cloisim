@@ -47,19 +47,19 @@ namespace SDFormat
 					var totalTriangles = meshStats.Sum(item => item.TriangleCount);
 					var totalVertices = meshStats.Sum(item => item.VertexCount);
 					var renderers = modelObject.GetComponentsInChildren<UE.Renderer>(true).Count(item => !IsUnderCollision(item.transform));
-					var summary = $"[PolyStats] model={modelObject.name} totalTris={totalTriangles} totalVerts={totalVertices} renderers={renderers} meshes={meshStats.Count}";
+					var summary = $"model={modelObject.name} totalTris={totalTriangles} totalVerts={totalVertices} renderers={renderers} meshes={meshStats.Count}";
 
 					if (totalTriangles >= VeryHighPolyModelTriangleThreshold)
 					{
-						UE.Debug.LogWarning(summary + " severity=very-high");
+						LoadLog.Add("PolyStats", summary + " severity=very-high", UE.LogType.Warning);
 					}
 					else if (totalTriangles >= HighPolyModelTriangleThreshold)
 					{
-						UE.Debug.LogWarning(summary + " severity=high");
+						LoadLog.Add("PolyStats", summary + " severity=high", UE.LogType.Warning);
 					}
 					else
 					{
-						UE.Debug.Log(summary);
+						LoadLog.Add("PolyStats", summary);
 					}
 
 					var topMeshes = meshStats
@@ -70,14 +70,14 @@ namespace SDFormat
 
 					foreach (var meshStat in topMeshes)
 					{
-						var meshSummary = $"[PolyStats] top model={modelObject.name} path={meshStat.ObjectPath} mesh={meshStat.MeshName} tris={meshStat.TriangleCount} verts={meshStat.VertexCount}";
+						var meshSummary = $"  top path={meshStat.ObjectPath} mesh={meshStat.MeshName} tris={meshStat.TriangleCount} verts={meshStat.VertexCount}";
 						if (meshStat.TriangleCount >= HighPolyMeshTriangleThreshold)
 						{
-							UE.Debug.LogWarning(meshSummary + " severity=high-mesh");
+							LoadLog.Add("PolyStats", meshSummary + " severity=high-mesh", UE.LogType.Warning);
 						}
 						else
 						{
-							UE.Debug.Log(meshSummary);
+							LoadLog.Add("PolyStats", meshSummary);
 						}
 					}
 				}
