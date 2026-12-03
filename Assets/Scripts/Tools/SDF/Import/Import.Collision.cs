@@ -115,7 +115,7 @@ namespace SDFormat
 					{
 						var capsuleCollider = targetObject.AddComponent<UE.CapsuleCollider>();
 						capsuleCollider.radius = (float)geom.CapsuleShape.Radius;
-						capsuleCollider.height = (float)geom.CapsuleShape.Length;
+						capsuleCollider.height = SDF2Unity.CapsuleHeight(geom.CapsuleShape);
 						return true;
 					}
 				}

@@ -75,7 +75,7 @@ namespace SDFormat
 					}
 					case GeometryType.Capsule:
 					{
-						mesh = ProceduralMesh.CreateCapsule((float)geometry.CapsuleShape.Radius, (float)geometry.CapsuleShape.Length);
+						mesh = ProceduralMesh.CreateCapsule((float)geometry.CapsuleShape.Radius, SDF2Unity.CapsuleHeight(geometry.CapsuleShape));
 						break;
 					}
 					case GeometryType.Cylinder:

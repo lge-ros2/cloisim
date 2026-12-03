@@ -101,4 +101,13 @@ public static partial class SDF2Unity
 	{
 		return -value;
 	}
+
+	/// <summary>
+	/// SDF capsule length is the cylindrical section only;
+	/// Unity capsules expect the total height including both hemispheres.
+	/// </summary>
+	public static float CapsuleHeight(in SDFormat.Capsule capsule)
+	{
+		return (float)(capsule.Length + 2.0 * capsule.Radius);
+	}
 }
