@@ -1516,6 +1516,17 @@ public class Main : MonoBehaviour
 		}
 		_pendingTeardownComponents.Clear();
 
+		// Hand the quarantine root back to the scene so the reload tears it down with
+		// everything else. As a DontDestroyOnLoad + DontSave object it would otherwise
+		// survive every reload, piling up hidden articulations.
+		if (_deferredCleanupRoot != null)
+		{
+			var cleanupObject = _deferredCleanupRoot.gameObject;
+			cleanupObject.hideFlags = HideFlags.HideInHierarchy;
+			SceneManager.MoveGameObjectToScene(cleanupObject, SceneManager.GetActiveScene());
+			_deferredCleanupRoot = null;
+		}
+
 		SceneManager.LoadScene(SceneManager.GetActiveScene().name);
 		_isResetting = false;
 	}
