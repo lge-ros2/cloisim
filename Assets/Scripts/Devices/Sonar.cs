@@ -44,6 +44,11 @@ namespace SensorDevices
 
 		private float _sensorTimeElapsed = 0.0f;
 
+		// Spreads sonars over different fixed steps so they do not all raycast in the same step.
+		private static int s_staggerIndex = 0;
+
+		private MeshCollider _sensingCollider = null;
+
 		private float _detectedRange = float.NegativeInfinity;
 
 		private NativeArray<RaycastCommand> _raycastCommands;
@@ -137,6 +142,10 @@ namespace SensorDevices
 			meshCollider.sharedMesh = mesh;
 			meshCollider.convex = true;
 			meshCollider.isTrigger = true;
+			_sensingCollider = meshCollider;
+
+			var stepsPerPeriod = Mathf.Max(1, Mathf.RoundToInt(UpdatePeriod / Time.fixedDeltaTime));
+			_sensorTimeElapsed = (s_staggerIndex++ % stepsPerPeriod) * Time.fixedDeltaTime;
 
 			ResolveSensingArea(meshCollider.sharedMesh);
 
@@ -314,7 +323,7 @@ namespace SensorDevices
 				var hitCollider = hit.collider;
 
 				// ignore itself
-				if (hitCollider.name.Equals(name) && hitCollider.transform.parent.name.Equals(_sonarLink.name))
+				if (hitCollider == _sensingCollider)
 					continue;
 
 				var hitDistance = hit.distance;
