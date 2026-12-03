@@ -398,9 +398,35 @@ namespace SDFormat
 				}
 
 #if UNITY_EDITOR
-				UE.Debug.Log($"[FindTransformByName] name='{name}', target='{targetTransform.name}', modelName='{modelName}', linkName='{linkName}', found='{foundLinkObject?.name ?? "NULL"}', foundParent='{foundLinkObject?.parent?.name ?? "NULL"}'");
+				_findLog.Append("\n  ").Append(name)
+					.Append(" (target=").Append(targetTransform.name)
+					.Append(") -> ").Append(foundLinkObject?.name ?? "NULL")
+					.Append(" (parent=").Append(foundLinkObject?.parent?.name ?? "NULL").Append(')');
+				// Lookups made outside an import (no flush follows) are flushed in batches.
+				if (++_findLogCount >= 200)
+				{
+					FlushFindTransformLog(targetTransform.root.name);
+				}
 #endif
 				return foundLinkObject;
+			}
+
+#if UNITY_EDITOR
+			private static readonly System.Text.StringBuilder _findLog = new();
+			private static int _findLogCount = 0;
+#endif
+
+			/// <summary>Logs the lookups made since the last call as a single message (editor only).</summary>
+			public static void FlushFindTransformLog(string scope)
+			{
+#if UNITY_EDITOR
+				if (_findLogCount > 0)
+				{
+					UE.Debug.Log($"[FindTransformByName] {_findLogCount} lookups for '{scope}':{_findLog}");
+				}
+				_findLog.Clear();
+				_findLogCount = 0;
+#endif
 			}
 		}
 	}

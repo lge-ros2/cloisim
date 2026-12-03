@@ -80,20 +80,54 @@ public static class LoadFrameBudget
 	/// is exhausted and the caller should yield a frame.
 	/// Uses the wait handle rather than Task.Wait to avoid inlining the task on the main thread.
 	/// </summary>
-	public static bool TryWait(Task task)
+	public static bool TryWait(Task task, string diagTag = "wait")
 	{
-		while (!task.IsCompleted)
+		if (task.IsCompleted)
 		{
-			var remaining = RemainingMs;
-			if (remaining <= 0.0)
-			{
-				return false;
-			}
-
-			var sliceMs = (int)Math.Ceiling(Math.Min(MaxBlockSliceMs, remaining));
-			((IAsyncResult)task).AsyncWaitHandle.WaitOne(sliceMs);
+			return true;
 		}
-		return true;
+
+		var startTicks = Stopwatch.GetTimestamp();
+		try
+		{
+			while (!task.IsCompleted)
+			{
+				var remaining = RemainingMs;
+				if (remaining <= 0.0)
+				{
+					AddDiag(diagTag + ".yieldFrames", 1);
+					return false;
+				}
+
+				var sliceMs = (int)Math.Ceiling(Math.Min(MaxBlockSliceMs, remaining));
+				((IAsyncResult)task).AsyncWaitHandle.WaitOne(sliceMs);
+			}
+			return true;
+		}
+		finally
+		{
+			AddDiag(diagTag + ".blockedMs", (Stopwatch.GetTimestamp() - startTicks) * 1000.0 / Stopwatch.Frequency);
+		}
+	}
+
+	// Diagnostic: load-time counters (main thread only), reported and cleared by TakeDiagReport().
+	private static readonly SortedDictionary<string, double> _diag = new();
+
+	public static void AddDiag(string key, double value)
+	{
+		_diag.TryGetValue(key, out var current);
+		_diag[key] = current + value;
+	}
+
+	public static string TakeDiagReport()
+	{
+		var sb = new System.Text.StringBuilder();
+		foreach (var item in _diag)
+		{
+			sb.Append(item.Key).Append('=').Append(item.Value.ToString("F0")).Append(' ');
+		}
+		_diag.Clear();
+		return sb.ToString();
 	}
 
 	/// <summary>Coroutine form of <see cref="TryWait"/>: finishes when the task is completed.</summary>
@@ -127,6 +161,7 @@ public static class LoadFrameBudget
 
 		var stack = new Stack<IEnumerator>();
 		stack.Push(root);
+		var resumeTicks = Stopwatch.GetTimestamp();
 		try
 		{
 			while (stack.Count > 0)
@@ -137,7 +172,9 @@ public static class LoadFrameBudget
 					stack.Pop();
 					if (shouldYield())
 					{
+						AddDiag("importMainMs", (Stopwatch.GetTimestamp() - resumeTicks) * 1000.0 / Stopwatch.Frequency);
 						yield return null;
+						resumeTicks = Stopwatch.GetTimestamp();
 					}
 					continue;
 				}
@@ -148,9 +185,12 @@ public static class LoadFrameBudget
 				}
 				else
 				{
+					AddDiag("importMainMs", (Stopwatch.GetTimestamp() - resumeTicks) * 1000.0 / Stopwatch.Frequency);
 					yield return current.Current;
+					resumeTicks = Stopwatch.GetTimestamp();
 				}
 			}
+			AddDiag("importMainMs", (Stopwatch.GetTimestamp() - resumeTicks) * 1000.0 / Stopwatch.Frequency);
 		}
 		finally
 		{

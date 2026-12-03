@@ -281,7 +281,7 @@ public static class VHACD
 				continue;
 			}
 
-			while (!LoadFrameBudget.TryWait(entry.Task))
+			while (!LoadFrameBudget.TryWait(entry.Task, "vhacd"))
 			{
 				yield return null;
 			}

@@ -617,7 +617,7 @@ public static partial class MeshLoader
 		{
 			// Use the parse started ahead of time by the prefetcher, otherwise parse now.
 			var sceneTask = TakePrefetchedScene(cacheKey) ?? Task.Run(() => GetScene(meshPath, subMesh));
-			while (!LoadFrameBudget.TryWait(sceneTask))
+			while (!LoadFrameBudget.TryWait(sceneTask, "meshParse"))
 			{
 				yield return null;
 			}
@@ -626,7 +626,7 @@ public static partial class MeshLoader
 			if (sceneTask.IsCanceled)
 			{
 				sceneTask = Task.Run(() => GetScene(meshPath, subMesh));
-				while (!LoadFrameBudget.TryWait(sceneTask))
+				while (!LoadFrameBudget.TryWait(sceneTask, "meshParse"))
 				{
 					yield return null;
 				}
@@ -647,6 +647,8 @@ public static partial class MeshLoader
 				onCreated?.Invoke(null);
 				yield break;
 			}
+
+			var convertStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
 
 			// Meshes
 			MeshMaterialList meshMatList = null;
@@ -671,6 +673,7 @@ public static partial class MeshLoader
 			// Debug.Log(createdMeshObject.name + ": " + createdMeshObject.transform.localRotation.eulerAngles);
 
 			createdMeshObject.SetActive(false);
+			LoadFrameBudget.AddDiag("meshConvertMs", (System.Diagnostics.Stopwatch.GetTimestamp() - convertStartTicks) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
 #if ENABLE_MESH_CACHE
 			UnityEngine.Object.DontDestroyOnLoad(createdMeshObject);
 			MeshCache.Add(cacheKey, createdMeshObject);
