@@ -516,7 +516,28 @@ namespace SDFormat
 			return false;
 		}
 
+		// Included models whose SDF minor version differs from the world's, with include counts.
+		private readonly Dictionary<string, int> _minorVersionMismatches = new();
+
 		private void ReplaceAllIncludedModel()
+		{
+			_minorVersionMismatches.Clear();
+			try
+			{
+				ExpandAllIncludes();
+			}
+			finally
+			{
+				if (_minorVersionMismatches.Count > 0)
+				{
+					var entries = string.Join(", ", _minorVersionMismatches.Select(x => x.Value > 1 ? $"{x.Key} x{x.Value}" : x.Key));
+					Console.Write($"[Include] SDF minor version mismatch with world v{_sdfVersion}: {entries}");
+					_minorVersionMismatches.Clear();
+				}
+			}
+		}
+
+		private void ExpandAllIncludes()
 		{
 			// loop all include tag until all replaced.
 			// Guard against self-referential / cyclic includes (model A includes B
@@ -675,9 +696,10 @@ namespace SDFormat
 					}
 					else if (includedVer.Minor != worldVer.Minor)
 					{
-						Console.Write(
-							$"[Include] SDF minor version mismatch: '{modelName}' uses v{sdfDocVersion}, " +
-							$"world uses v{_sdfVersion}.");
+						// Reported once per expansion by ReplaceAllIncludedModel().
+						var mismatchKey = $"{modelName}(v{sdfDocVersion})";
+						_minorVersionMismatches.TryGetValue(mismatchKey, out var mismatchCount);
+						_minorVersionMismatches[mismatchKey] = mismatchCount + 1;
 					}
 				}
 			}
