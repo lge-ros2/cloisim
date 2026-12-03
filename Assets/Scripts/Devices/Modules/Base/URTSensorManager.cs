@@ -1094,13 +1094,13 @@ public partial class URTSensorManager : MonoBehaviour
 	private void ReleaseResources()
 	{
 		// A caller (e.g. Lidar/Camera.OnDestroy) may have just deferred a dispose
-		// via DeferDispose() because DrainReadbacksForTeardown() told it the GPU
+		// via DeferDispose() because TryDrainReadbacksForTeardown() told it the GPU
 		// had not quiesced, then immediately called Unregister() -> here. Forcing
 		// the drain in that case would free a buffer the GPU may still be reading
 		// in the very same call stack that deferred it — a use-after-free
 		// (SIGSEGV). Give the GPU one more bounded chance to catch up before
 		// deciding it is actually safe to force-free.
-		var quiesced = Device.DrainReadbacksForTeardown();
+		var quiesced = Device.TryDrainReadbacksForTeardown();
 
 		DrainDeferredScratchFrees(force: quiesced);
 		DrainDeferredDisposes(force: quiesced);

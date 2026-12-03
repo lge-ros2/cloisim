@@ -234,7 +234,7 @@ public class SensorRenderManager : MonoBehaviour
 		// The drain only blocks once the shutdown flag is set, and Main.OnApplicationQuit
 		// (which also sets it) is not guaranteed to run before this one.
 		Device.SignalShuttingDown();
-		Device.DrainReadbacksForTeardown();
+		Device.TryDrainReadbacksForTeardown();
 	}
 
 	private void OnDestroy()

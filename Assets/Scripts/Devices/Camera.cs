@@ -442,7 +442,7 @@ namespace SensorDevices
 
 			// Drain in-flight readbacks before releasing GPU resources
 			// (skips the blocking wait entirely when nothing is in flight)
-			var quiesced = Device.DrainReadbacksForTeardown();
+			var quiesced = Device.TryDrainReadbacksForTeardown();
 
 			if (_renderTexture != null)
 			{
@@ -473,7 +473,7 @@ namespace SensorDevices
 		/// Override to release subclass-owned GPU resources (ComputeBuffers, ComputeShader
 		/// instances, Materials, ...) created on top of the base Camera. <paramref name="quiesced"/>
 		/// is the result of the single drain already performed in this OnDestroy() pass —
-		/// subclasses must not call Device.DrainReadbacksForTeardown() again.
+		/// subclasses must not call Device.TryDrainReadbacksForTeardown() again.
 		/// </summary>
 		protected virtual void ReleaseExtraGpuResources(bool quiesced)
 		{

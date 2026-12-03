@@ -74,7 +74,7 @@ public abstract partial class Device : MonoBehaviour
 	/// instead, since the readbacks are still in flight and an immediate free is a
 	/// use-after-free (SIGSEGV).
 	/// </summary>
-	public static bool DrainReadbacksForTeardown(in int warnThresholdMs = 1000)
+	public static bool TryDrainReadbacksForTeardown(in int warnThresholdMs = 1000)
 	{
 		if (Interlocked.Read(ref s_gpuReadbackInflight) <= 0)
 			return true;

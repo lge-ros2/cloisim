@@ -1609,7 +1609,7 @@ public class Main : MonoBehaviour
 		// future reset — Ctrl+R or the WebSocket service — is silently rejected).
 		try
 		{
-			// No GPU drain here: Device.DrainReadbacksForTeardown() never blocks outside
+			// No GPU drain here: Device.TryDrainReadbacksForTeardown() never blocks outside
 			// quit. In-flight URT work is guarded by URTSensorManager.ResetScene() below.
 			_simulationWorld?.SignalReset();
 
@@ -1735,7 +1735,7 @@ public class Main : MonoBehaviour
 		// closed via the window manager — Device.IsShuttingDown was still observed
 		// false during Camera/Lidar.OnDestroy()'s GPU-quiescence probe on quit, which
 		// defeats the "skip the fence-probe on quit" guard in
-		// Device.DrainReadbacksForTeardown() and can lead to a false GPU-lost
+		// Device.TryDrainReadbacksForTeardown() and can lead to a false GPU-lost
 		// diagnosis (and a SIGSEGV in whatever forces a free afterward). OnApplicationQuit
 		// is the one teardown signal Unity sends unconditionally regardless of how quit
 		// was initiated, so set the flag here directly instead of relying on the event.

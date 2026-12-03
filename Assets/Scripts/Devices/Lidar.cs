@@ -154,7 +154,7 @@ namespace SensorDevices
 
 			// Drain in-flight readbacks before releasing GPU resources
 			// (skips the blocking wait entirely when nothing is in flight)
-			var quiesced = Device.DrainReadbacksForTeardown();
+			var quiesced = Device.TryDrainReadbacksForTeardown();
 
 			if (_laserProcessThread != null && _laserProcessThread.IsAlive)
 			{
