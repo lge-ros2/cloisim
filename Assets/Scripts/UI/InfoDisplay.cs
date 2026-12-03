@@ -125,8 +125,20 @@ public partial class InfoDisplay : MonoBehaviour
 		UpdateHitPoint();
 	}
 
+	// Millisecond-resolution time text changes every frame; writing a TMP field
+	// rebuilds its canvas geometry, so cap the time display refresh rate.
+	private const float _timeUpdatePeriod = 0.1f;
+	private float _nextTimeUpdate = 0f;
+
 	void UpdateTime()
 	{
+		var now = Time.unscaledTime;
+		if (now < _nextTimeUpdate)
+		{
+			return;
+		}
+		_nextTimeUpdate = now + _timeUpdatePeriod;
+
 		var currentSimTime = (_clock == null) ? string.Empty : _clock.ToHMS().SimTime;
 		var currentRealTime = (_clock == null) ? string.Empty : _clock.ToHMS().RealTime;
 		var diffRealSimTime = (_clock == null) ? string.Empty : _clock.ToHMS().DiffTime;
