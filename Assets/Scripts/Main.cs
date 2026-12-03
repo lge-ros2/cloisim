@@ -207,6 +207,16 @@ public class Main : MonoBehaviour
 		return _deferredCleanupRoot;
 	}
 
+	/// <summary>
+	/// True for a deleted articulated model (or anything under it) parked in
+	/// quarantine. Those are never destroyed, so a Unity null check misses them.
+	/// </summary>
+	public static bool IsQuarantined(Transform target)
+	{
+		var root = _instance != null ? _instance._deferredCleanupRoot : null;
+		return target != null && root != null && target.IsChildOf(root);
+	}
+
 	private static bool HasRootArticulationBody(Transform target)
 	{
 		if (target == null)
@@ -369,6 +379,27 @@ public class Main : MonoBehaviour
 				collider.enabled = false;
 			}
 		}
+
+		// Other scene-facing components a destroyed model would have taken with it:
+		// carving obstacles still cut the NavMesh, lights still light the scene, and
+		// segmentation tags still register their classes (removed in Tag.OnDestroy).
+		foreach (var obstacle in modelRoot.GetComponentsInChildren<UnityEngine.AI.NavMeshObstacle>(true))
+		{
+			obstacle.enabled = false;
+		}
+		foreach (var light in modelRoot.GetComponentsInChildren<Light>(true))
+		{
+			light.enabled = false;
+		}
+		foreach (var segmentationTag in modelRoot.GetComponentsInChildren<Segmentation.Tag>(true))
+		{
+			Destroy(segmentationTag);
+		}
+
+		// Disabling renderers fires no OnDisable on URTSceneChangeNotifier, and the
+		// per-frame instance sync only drops inactive GameObjects, so without this the
+		// hidden meshes stay in the ray-tracing scene until the next periodic gather.
+		URTSensorManager.MarkSceneDirty();
 
 		// Pin the root so the now-invisible body cannot drift or fall.
 		var rootBody = modelRoot.GetComponentInChildren<ArticulationBody>(true);
@@ -1392,10 +1423,10 @@ public class Main : MonoBehaviour
 		if (_pendingModelInfoQuery != null)
 		{
 			var modelTransform = _worldRoot.transform.Find(_pendingModelInfoQuery);
-			if (modelTransform != null)
-			{
-				_pendingModelInfoResult = new Pose(modelTransform.localPosition, modelTransform.localRotation);
-			}
+			// Reset per query: a miss must not return the previous model's pose.
+			_pendingModelInfoResult = modelTransform != null
+				? new Pose(modelTransform.localPosition, modelTransform.localRotation)
+				: Pose.identity;
 			_pendingModelInfoQuery = null;
 			_modelInfoQueryEvent.Set();
 		}

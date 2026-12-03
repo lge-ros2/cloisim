@@ -111,6 +111,12 @@ public class LiftControl : MonoBehaviour
 		{
 			foreach (var obj in _hashsetLiftingObjects)
 			{
+				// A model deleted mid-lift is either destroyed or quarantined; never
+				// move a quarantined one back into the world.
+				if (obj == null || Main.IsQuarantined(obj.transform))
+				{
+					continue;
+				}
 				obj.transform.SetParent(_rootModelTransform, true);
 			}
 		}

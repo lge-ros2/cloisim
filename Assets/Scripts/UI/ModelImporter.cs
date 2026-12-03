@@ -374,7 +374,7 @@ public class ModelImporter : MonoBehaviour
 			}
 			else if (Keyboard.current[Key.V].wasPressedThisFrame)
 			{
-				if (_targetObjectForCopy != null)
+				if (_targetObjectForCopy != null && !Main.IsQuarantined(_targetObjectForCopy))
 				{
 					var modelHelper = _targetObjectForCopy.GetComponent<SDFormat.Helper.Model>();
 					if (modelHelper != null && TryResolveModelSource(modelHelper, out var sourcePath, out var sourceFilename))
