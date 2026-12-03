@@ -27,6 +27,60 @@ public static class LoadLog
 
 	private static readonly object _lock = new();
 	private static readonly Dictionary<string, Section> _sections = new();
+	// > 0 while a scope (e.g. a staggered model teardown) collects AddOrLog lines.
+	private static int _captureDepth = 0;
+
+	public static void BeginCapture()
+	{
+		lock (_lock)
+		{
+			_captureDepth++;
+		}
+	}
+
+	/// <summary>Ends one capture scope and prints the collected sections once none remain open.</summary>
+	public static void EndCapture(string scope)
+	{
+		lock (_lock)
+		{
+			_captureDepth = System.Math.Max(0, _captureDepth - 1);
+			if (_captureDepth > 0)
+			{
+				return;
+			}
+		}
+
+		Flush(scope);
+	}
+
+	/// <summary>Drops open capture scopes whose owner stopped without EndCapture (scene reload).</summary>
+	public static void ResetCapture()
+	{
+		lock (_lock)
+		{
+			_captureDepth = 0;
+		}
+
+		Flush(null);
+	}
+
+	/// <summary>Collects the line while a capture scope is open; otherwise prints it immediately.</summary>
+	public static void AddOrLog(string section, string line, UE.LogType type = UE.LogType.Log)
+	{
+		bool capturing;
+		lock (_lock)
+		{
+			capturing = _captureDepth > 0;
+		}
+
+		if (capturing)
+		{
+			Add(section, line, type);
+			return;
+		}
+
+		Print($"[{section}] {line}", type);
+	}
 
 	public static void Add(string section, string line, UE.LogType type = UE.LogType.Log)
 	{
@@ -57,14 +111,7 @@ public static class LoadLog
 
 		if (overflow != null)
 		{
-			if (overflowType == UE.LogType.Log)
-			{
-				UE.Debug.Log(overflow);
-			}
-			else
-			{
-				UE.Debug.LogWarning(overflow);
-			}
+			Print(overflow, overflowType);
 		}
 	}
 
@@ -89,14 +136,19 @@ public static class LoadLog
 
 		foreach (var (text, type) in messages)
 		{
-			if (type == UE.LogType.Log)
-			{
-				UE.Debug.Log(text);
-			}
-			else
-			{
-				UE.Debug.LogWarning(text);
-			}
+			Print(text, type);
+		}
+	}
+
+	private static void Print(string text, UE.LogType type)
+	{
+		if (type == UE.LogType.Log)
+		{
+			UE.Debug.Log(text);
+		}
+		else
+		{
+			UE.Debug.LogWarning(text);
 		}
 	}
 

@@ -34,7 +34,6 @@ public class BridgeManager : IDisposable
 	private const ushort MinPortRange = 49152;
 	private const ushort MaxPortRange = IPEndPoint.MaxPort;
 	private static StringBuilder _sbAllocatedHistory = new();
-	private static StringBuilder _sbDeallocatedLogs = new();
 
 	private static Dictionary<string, ushort> _haskKeyPortMapTable = new Dictionary<string, ushort>();
 	// Reverse index of ports currently allocated in _haskKeyPortMapTable.
@@ -141,8 +140,7 @@ public class BridgeManager : IDisposable
 
 	public static void DeallocateDevicePort(in List<string> hashKeys)
 	{
-		_sbDeallocatedLogs.Clear();
-		_sbDeallocatedLogs.AppendLine("HashKey Removed list");
+		var removedKeys = new List<string>(hashKeys.Count);
 		lock (_haskKeyPortMapTable)
 		{
 			foreach (var hashKey in hashKeys)
@@ -151,7 +149,7 @@ public class BridgeManager : IDisposable
 				{
 					_haskKeyPortMapTable.Remove(hashKey);
 					_allocatedPorts.Remove(removedPort);
-					_sbDeallocatedLogs.AppendLine($"- {hashKey}");
+					removedKeys.Add(hashKey);
 				}
 				else
 				{
@@ -159,7 +157,11 @@ public class BridgeManager : IDisposable
 				}
 			}
 		}
-		Console.Write(_sbDeallocatedLogs.ToString());
+
+		if (removedKeys.Count > 0)
+		{
+			LoadLog.AddOrLog("HashKey Removed", string.Join(", ", removedKeys));
+		}
 	}
 
 	public static ushort SearchSensorPort(in string hashKey)

@@ -371,7 +371,7 @@ public abstract partial class Device : MonoBehaviour
 				break;
 		}
 #if UNITY_EDITOR
-		Debug.Log($"Stop Device [{Mode.ToString()}] [{name}/{DeviceName}]");
+		LoadLog.AddOrLog("Stop Device", $"[{Mode}] {name}/{DeviceName}");
 #endif
 		_deviceMessageQueue.Flush();
 		_deviceMessageQueue.Dispose();

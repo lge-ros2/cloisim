@@ -549,7 +549,7 @@ public partial class URTSensorManager : MonoBehaviour
 			MarkSceneDirty();
 		}
 
-		Debug.Log($"[URTSensorManager] Unregistered camera {cameraInstanceId}, remaining={inst._registeredCameras.Count}");
+		LoadLog.AddOrLog("URTSensorManager.Unregister", $"camera {cameraInstanceId}, remaining={inst._registeredCameras.Count}");
 	}
 
 	/// <summary>

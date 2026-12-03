@@ -152,9 +152,6 @@ public class CLOiSimPluginThread : IDisposable
 
 		if (allStopped)
 		{
-#if UNITY_EDITOR
-			Debug.LogWarning($"All Thread stopped!!");
-#endif
 			_threadList.Clear();
 
 			if (!_runningThread && !_stopSignalDisposed)

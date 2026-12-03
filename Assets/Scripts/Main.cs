@@ -444,6 +444,8 @@ public class Main : MonoBehaviour
 		var stopwatch = System.Diagnostics.Stopwatch.StartNew();
 		var frames = 0;
 		var maxFrameMs = 0f;
+		// Collect per-component teardown logs (ports, devices, URT) into one message per kind.
+		LoadLog.BeginCapture();
 		try
 		{
 			for (var i = 0; i < components.Count; i++)
@@ -470,6 +472,7 @@ public class Main : MonoBehaviour
 			_pendingModelTeardowns--;
 		}
 
+		LoadLog.EndCapture(ownerName);
 		Debug.Log($"[{nameof(Main)}] Teardown of '{ownerName}': {components.Count} plugins/devices over " +
 			$"{frames} frames, {stopwatch.ElapsedMilliseconds}ms total, worst frame {maxFrameMs:F0}ms");
 	}
@@ -1515,6 +1518,8 @@ public class Main : MonoBehaviour
 			}
 		}
 		_pendingTeardownComponents.Clear();
+		// The reload stops DestroyComponentsStaggered before its EndCapture.
+		LoadLog.ResetCapture();
 
 		// Hand the quarantine root back to the scene so the reload tears it down with
 		// everything else. As a DontDestroyOnLoad + DontSave object it would otherwise
