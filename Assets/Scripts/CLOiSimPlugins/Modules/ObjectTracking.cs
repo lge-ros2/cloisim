@@ -25,7 +25,7 @@ public sealed class ObjectTracking
 	// than destroyed, so a non-null Transform alone does not mean the model still exists.
 	public static bool IsInWorld(Transform target)
 	{
-		var worldRoot = Main.WorldRoot;
+		var worldRoot = (Main.Instance != null) ? Main.WorldRoot : null;
 		return target != null && worldRoot != null && target.IsChildOf(worldRoot.transform);
 	}
 	public Vector3 Velocity => _velocity;

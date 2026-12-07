@@ -215,6 +215,30 @@ namespace CLOiSim.Tests.EditMode
 		private static readonly MethodInfo GetTrackingObjectMethod = typeof(GroundTruthPlugin).GetMethod(
 			"GetTrackingObject",
 			BindingFlags.NonPublic | BindingFlags.Instance);
+		private static readonly FieldInfo MainInstanceField = typeof(Main).GetField(
+			"_instance",
+			BindingFlags.NonPublic | BindingFlags.Static);
+		private static readonly FieldInfo MainWorldRootField = typeof(Main).GetField(
+			"_worldRoot",
+			BindingFlags.NonPublic | BindingFlags.Instance);
+
+		private static GameObject InstallWorldRoot(out object previousMain)
+		{
+			previousMain = MainInstanceField.GetValue(null);
+			var mainObject = new GameObject("main");
+			var main = mainObject.AddComponent<Main>();
+			var worldRoot = new GameObject("World");
+			worldRoot.transform.SetParent(mainObject.transform, false);
+			MainWorldRootField.SetValue(main, worldRoot);
+			MainInstanceField.SetValue(null, main);
+			return mainObject;
+		}
+
+		private static void UninstallWorldRoot(GameObject mainObject, object previousMain)
+		{
+			MainInstanceField.SetValue(null, previousMain);
+			Object.DestroyImmediate(mainObject);
+		}
 
 		[Test]
 		public void TryParsePropNameAndId_ParsesValidNameAndNumericId()
@@ -331,9 +355,11 @@ namespace CLOiSim.Tests.EditMode
 		[Test]
 		public void GetTrackingObject_ReturnsMappedModelGameObject()
 		{
+			var mainObject = InstallWorldRoot(out var previousMain);
 			var root = new GameObject("ground-truth-root");
 			var plugin = root.AddComponent<GroundTruthPlugin>();
 			var modelObject = new GameObject("tracked-model");
+			modelObject.transform.SetParent(Main.WorldRoot.transform, false);
 			var helper = modelObject.AddComponent<SDFormat.Helper.Base>();
 			var modelMap = new System.Collections.Generic.Dictionary<string, SDFormat.Helper.Base>
 			{
@@ -350,7 +376,7 @@ namespace CLOiSim.Tests.EditMode
 			finally
 			{
 				Object.DestroyImmediate(root);
-				Object.DestroyImmediate(modelObject);
+				UninstallWorldRoot(mainObject, previousMain);
 			}
 		}
 

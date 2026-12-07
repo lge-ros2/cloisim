@@ -1571,6 +1571,11 @@ public class Main : MonoBehaviour
 
 	private void ResetModel(GameObject targetObject)
 	{
+		if (targetObject == null)
+		{
+			return;
+		}
+
 		var helpers = targetObject.GetComponentsInChildren<SDFormat.Helper.Base>();
 		foreach (var helper in helpers)
 		{
