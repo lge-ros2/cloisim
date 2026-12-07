@@ -4,6 +4,9 @@
  * SPDX-License-Identifier: MIT
  */
 
+// Editor only: the benchmark runs through PhysicsBenchmarkRunner (-executeMethod), never in a player build.
+#if UNITY_EDITOR
+
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -1095,3 +1098,5 @@ public class PhysicsBenchmark : MonoBehaviour
 #endif
 	}
 }
+
+#endif
