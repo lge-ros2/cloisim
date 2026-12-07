@@ -466,6 +466,91 @@ namespace CLOiSim.Tests.EditMode
 			AssertVector(terrain.transform.position, terrainCollider.transform.position, "visual vs collision placement");
 		}
 
+		[Test]
+		public void Heightmap_Blend_PaintsLayersByHeight()
+		{
+			// ramp along SDF +x: terrain height 0 .. 2
+			const int N = 33;
+			var imagePath = WriteHeightmapImage(N, (column, _) => column / (float)(N - 1));
+			var heightmap = new SDFormat.Heightmap
+			{
+				Uri = imagePath,
+				Size = new SDFormat.Math.Vector3d(4, 4, 2),
+				Sampling = 1
+			};
+			heightmap.Textures.Add(new SDFormat.Heightmap.Texture());
+			heightmap.Textures.Add(new SDFormat.Heightmap.Texture());
+			heightmap.Textures.Add(new SDFormat.Heightmap.Texture());
+			heightmap.Blends.Add(new SDFormat.Heightmap.Blend { MinHeight = 0.5, FadeDistance = 0.5 });
+			heightmap.Blends.Add(new SDFormat.Heightmap.Blend { MinHeight = 1.5, FadeDistance = 0 });
+
+			var link = Track(new GameObject("link"));
+			AddHeightmapChild(link, TagNames.Visual, heightmap);
+
+			var terrain = link.GetComponentInChildren<Terrain>();
+			Assert.That(terrain, Is.Not.Null);
+			var terrainData = Track(terrain.terrainData);
+			Track(terrain.materialTemplate);
+			Assert.That(terrainData.alphamapLayers, Is.EqualTo(3));
+
+			// Gazebo: layer 1 fades in over [0.5, 1.0], layer 2 replaces everything above 1.5
+			static Vector3 Expected(float h)
+			{
+				var w1 = Mathf.Clamp01((h - 0.5f) / 0.5f);
+				var w2 = h > 1.5f ? 1f : 0f;
+				return new Vector3((1f - w1) * (1f - w2), w1 * (1f - w2), w2);
+			}
+
+			var resolution = terrainData.alphamapResolution;
+			var alphamaps = terrainData.GetAlphamaps(0, 0, resolution, resolution);
+			var step = 1f / (resolution - 1);
+			var regions = new HashSet<int>();
+
+			for (var zIndex = 0; zIndex < resolution; zIndex++)
+			{
+				var h = terrainData.GetInterpolatedHeight(0.5f, zIndex * step);
+				var expected = Expected(h);
+				var xIndex = resolution / 2;
+				var actual = new Vector3(alphamaps[zIndex, xIndex, 0], alphamaps[zIndex, xIndex, 1], alphamaps[zIndex, xIndex, 2]);
+
+				// alphamaps are stored as 8-bit splat textures
+				Assert.That(Vector3.Distance(actual, expected), Is.LessThan(0.01f), $"layer weights at height {h:F3}: expected {expected:F3}, got {actual:F3}");
+				Assert.That(actual.x + actual.y + actual.z, Is.EqualTo(1f).Within(0.01f), "weights must sum to 1");
+				regions.Add(h < 0.5f ? 0 : h < 1f ? 1 : h <= 1.5f ? 2 : 3);
+			}
+
+			Assert.That(regions.Count, Is.EqualTo(4), "samples must cover dirt, fade, layer 1 and layer 2 regions");
+		}
+
+		[Test]
+		public void Heightmap_WithoutBlend_UsesFirstLayer()
+		{
+			var imagePath = WriteHeightmapImage(17, (column, _) => column / 16f);
+			var heightmap = new SDFormat.Heightmap
+			{
+				Uri = imagePath,
+				Size = new SDFormat.Math.Vector3d(4, 4, 1),
+				Sampling = 1
+			};
+			heightmap.Textures.Add(new SDFormat.Heightmap.Texture());
+			heightmap.Textures.Add(new SDFormat.Heightmap.Texture());
+
+			var link = Track(new GameObject("link"));
+			AddHeightmapChild(link, TagNames.Visual, heightmap);
+
+			var terrain = link.GetComponentInChildren<Terrain>();
+			var terrainData = Track(terrain.terrainData);
+			Track(terrain.materialTemplate);
+
+			var resolution = terrainData.alphamapResolution;
+			var alphamaps = terrainData.GetAlphamaps(0, 0, resolution, resolution);
+			for (var zIndex = 0; zIndex < resolution; zIndex++)
+			{
+				Assert.That(alphamaps[zIndex, resolution / 2, 0], Is.EqualTo(1f).Within(0.01f));
+				Assert.That(alphamaps[zIndex, resolution / 2, 1], Is.EqualTo(0f).Within(0.01f));
+			}
+		}
+
 		#endregion
 
 		#region Submesh

@@ -5,6 +5,7 @@
  */
 
 using UnityEngine;
+using System.Collections.Generic;
 using System.IO;
 using System;
 
@@ -17,6 +18,8 @@ public static class ProceduralHeightmap
 	private static readonly int MinDetailResolution = 8;
 	private static readonly float DefaultSmootheness = 0.3f;
 	private static readonly float BaseMapDistance = 100f;
+	private static readonly int MinAlphamapResolution = 16;
+	private static readonly int MaxAlphamapResolution = 1024;
 
 	/// <summary>
 	/// Resamples the whole image over the terrain grid using the Gazebo convention:
@@ -67,6 +70,59 @@ public static class ProceduralHeightmap
 	private static float Gray(in Color pixel)
 	{
 		return 0.299f * pixel.r + 0.587f * pixel.g + 0.114f * pixel.b;
+	}
+
+	/// <summary>
+	/// Gazebo heightmap blending: blend[i] fades layer i + 1 in over the layers below it,
+	/// starting at min_height (terrain-local height) over fade_dist; each layer is painted
+	/// on top of the result of the layers below it.
+	/// </summary>
+	private static void UpdateAlphamaps(this TerrainData terrainData, in List<SDFormat.Heightmap.Blend> blends)
+	{
+		var layerCount = terrainData.alphamapLayers;
+		if (layerCount < 2)
+		{
+			return;
+		}
+
+		var resolution = Mathf.Clamp(Mathf.NextPowerOfTwo(terrainData.heightmapResolution - 1), MinAlphamapResolution, MaxAlphamapResolution);
+		terrainData.alphamapResolution = resolution;
+
+		var blendCount = Mathf.Min(blends.Count, layerCount - 1);
+		var alphamaps = new float[resolution, resolution, layerCount];
+		var step = 1f / (resolution - 1);
+
+		for (var zIndex = 0; zIndex < resolution; zIndex++)
+		{
+			for (var xIndex = 0; xIndex < resolution; xIndex++)
+			{
+				var height = terrainData.GetInterpolatedHeight(xIndex * step, zIndex * step);
+
+				var remaining = 1f;
+				for (var layer = layerCount - 1; layer > 0; layer--)
+				{
+					var weight = (layer - 1 < blendCount) ? BlendWeight(height, blends[layer - 1]) : 0f;
+					alphamaps[zIndex, xIndex, layer] = remaining * weight;
+					remaining *= 1f - weight;
+				}
+				alphamaps[zIndex, xIndex, 0] = remaining;
+			}
+		}
+
+		terrainData.SetAlphamaps(0, 0, alphamaps);
+	}
+
+	private static float BlendWeight(in float height, in SDFormat.Heightmap.Blend blend)
+	{
+		var minHeight = (float)blend.MinHeight;
+		var fadeDistance = (float)blend.FadeDistance;
+
+		if (fadeDistance <= 0f)
+		{
+			return (height > minHeight) ? 1f : 0f;
+		}
+
+		return Mathf.Clamp01((height - minHeight) / fadeDistance);
 	}
 
 	private static byte[] GetBytesFromImage(in string imagePath)
@@ -171,13 +227,8 @@ public static class ProceduralHeightmap
 				terrainLayers[i] = terrainLayer;
 			}
 
-			for (var i = 0; i < property.Blends.Count; i++)
-			{
-				var elem = property.Blends[i];
-				// elem.MinHeight;
-			}
-
 			terrainData.terrainLayers = terrainLayers;
+			terrainData.UpdateAlphamaps(property.Blends);
 
 			var terrain = heightmapObject.AddComponent<Terrain>();
 			terrain.materialTemplate = new Material(TerrainShader)
