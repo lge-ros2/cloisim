@@ -31,8 +31,59 @@ namespace SDFormat
 				}
 				else
 				{
+					if (!string.IsNullOrEmpty(obj.Submesh) && obj.CenterSubmesh)
+					{
+						CenterMeshVertices(loadedObject.transform);
+					}
+
 					loadedObject.transform.localScale = SDF2Unity.Scale(obj.Scale);
 					loadedObject.transform.SetParent(targetParentObject.transform, false);
+				}
+			}
+
+			/// <summary>
+			/// SDF submesh &lt;center&gt;: move the vertices so their bounding-box center is the mesh origin,
+			/// which discards the translation the submesh had inside the mesh file.
+			/// </summary>
+			private static void CenterMeshVertices(UE.Transform meshRoot)
+			{
+				var worldToRoot = meshRoot.worldToLocalMatrix;
+				var hasBounds = false;
+				var rootBounds = new UE.Bounds();
+
+				foreach (var meshFilter in meshRoot.GetComponentsInChildren<UE.MeshFilter>(true))
+				{
+					var mesh = meshFilter.sharedMesh;
+					if (mesh == null)
+					{
+						continue;
+					}
+
+					var toRoot = worldToRoot * meshFilter.transform.localToWorldMatrix;
+					foreach (var vertex in mesh.vertices)
+					{
+						var point = toRoot.MultiplyPoint3x4(vertex);
+
+						if (hasBounds)
+						{
+							rootBounds.Encapsulate(point);
+						}
+						else
+						{
+							rootBounds = new UE.Bounds(point, UE.Vector3.zero);
+							hasBounds = true;
+						}
+					}
+				}
+
+				if (!hasBounds)
+				{
+					return;
+				}
+
+				foreach (UE.Transform child in meshRoot)
+				{
+					child.localPosition -= rootBounds.center;
 				}
 			}
 
@@ -42,8 +93,11 @@ namespace SDFormat
 				var isVisualMesh = IsVisualObject(targetParentObject);
 
 				heightmapObject.transform.SetParent(targetParentObject.transform, false);
-				heightmapObject.GenerateHeightMap(obj, isVisualMesh);
-				heightmapObject.transform.localPosition = obj.Position.ToUnity();
+				var terrainSize = heightmapObject.GenerateHeightMap(obj, isVisualMesh);
+
+				// Unity terrain grows from its corner; an SDF heightmap is centered on <pos>.
+				var cornerOffset = new UE.Vector3(terrainSize.x, 0f, terrainSize.z) * 0.5f;
+				heightmapObject.transform.localPosition = obj.Position.ToUnity() - cornerOffset;
 			}
 
 			//

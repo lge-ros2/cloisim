@@ -18,36 +18,55 @@ public static class ProceduralHeightmap
 	private static readonly float DefaultSmootheness = 0.3f;
 	private static readonly float BaseMapDistance = 100f;
 
+	/// <summary>
+	/// Resamples the whole image over the terrain grid using the Gazebo convention:
+	/// image columns run along SDF +x, the image top row is SDF +y.
+	/// Unity terrain heights are indexed [z, x] = [SDF x, SDF -y].
+	/// </summary>
 	private static void UpdateHeightMap(this TerrainData terrainData, in Texture2D heightmapTexture)
 	{
-		// TerrainData terrainData = this.GetComponent<TerrainCollider>().terrainData;
-		var terrainWidth = terrainData.heightmapResolution;
-		var terrainHeight = terrainData.heightmapResolution;
-
-		// Debug.Log("Terrain width,height=" + terrainWidth + ", " + terrainHeight);
-		var heightValues = terrainData.GetHeights(0, 0, terrainWidth, terrainHeight);
+		var resolution = terrainData.heightmapResolution;
+		var heightValues = new float[resolution, resolution];
 
 		var pixels = heightmapTexture.GetPixels();
 		var textureWidth = heightmapTexture.width;
 		var textureHeight = heightmapTexture.height;
+		var step = 1f / (resolution - 1);
 
-		for (var terrainY = 0; terrainY < terrainHeight; terrainY++)
+		for (var zIndex = 0; zIndex < resolution; zIndex++)
 		{
-			if (terrainY >= heightmapTexture.height)
-				break;
+			// Unity z (SDF +x): image columns, left to right
+			var u = zIndex * step * (textureWidth - 1);
 
-			for (var terrainX = 0; terrainX < terrainWidth; terrainX++)
+			for (var xIndex = 0; xIndex < resolution; xIndex++)
 			{
-				if (terrainX >= heightmapTexture.width)
-					break;
-
-				var pixel = pixels[(terrainX % textureHeight) * textureWidth + (terrainY % textureWidth)];
-				heightValues[terrainX, terrainY] = (0.299f * pixel.r + 0.587f * pixel.g + 0.114f * pixel.b);
-				// Debug.Log(heightValues[terrainX, terrainY]);
+				// Unity x (SDF -y): image rows from the top down; GetPixels() rows are bottom-up
+				var v = (1f - xIndex * step) * (textureHeight - 1);
+				heightValues[zIndex, xIndex] = SampleGray(pixels, textureWidth, textureHeight, u, v);
 			}
 		}
+
 		terrainData.SetHeights(0, 0, heightValues);
 		terrainData.SyncHeightmap();
+	}
+
+	private static float SampleGray(in Color[] pixels, in int width, in int height, in float u, in float v)
+	{
+		var x0 = Mathf.Clamp((int)u, 0, width - 1);
+		var y0 = Mathf.Clamp((int)v, 0, height - 1);
+		var x1 = Mathf.Min(x0 + 1, width - 1);
+		var y1 = Mathf.Min(y0 + 1, height - 1);
+		var tx = u - x0;
+		var ty = v - y0;
+
+		var bottom = Mathf.Lerp(Gray(pixels[y0 * width + x0]), Gray(pixels[y0 * width + x1]), tx);
+		var top = Mathf.Lerp(Gray(pixels[y1 * width + x0]), Gray(pixels[y1 * width + x1]), tx);
+		return Mathf.Lerp(bottom, top, ty);
+	}
+
+	private static float Gray(in Color pixel)
+	{
+		return 0.299f * pixel.r + 0.587f * pixel.g + 0.114f * pixel.b;
 	}
 
 	private static byte[] GetBytesFromImage(in string imagePath)
@@ -64,12 +83,13 @@ public static class ProceduralHeightmap
 		return null;
 	}
 
-	public static void GenerateHeightMap(this GameObject heightmapObject, in SDFormat.Heightmap property, in bool isVisualMesh)
+	/// <returns>Terrain size in Unity axes, or zero when the image could not be loaded.</returns>
+	public static Vector3 GenerateHeightMap(this GameObject heightmapObject, in SDFormat.Heightmap property, in bool isVisualMesh)
 	{
 		var byteArray = GetBytesFromImage(property.Uri);
 		if (byteArray == null)
 		{
-			return;
+			return Vector3.zero;
 		}
 
 		var parentObject = heightmapObject.transform.parent;
@@ -111,7 +131,8 @@ public static class ProceduralHeightmap
 					texture.width, texture.height, property.Uri);
 			}
 
-			terrainData.heightmapResolution = Mathf.Max(Mathf.NextPowerOfTwo(texture.width), Mathf.NextPowerOfTwo(texture.height)) + 1;
+			// Unity needs 2^n + 1; Gazebo heightmaps already are (e.g. 129 stays 129, not 257).
+			terrainData.heightmapResolution = Mathf.NextPowerOfTwo(Mathf.Max(texture.width, texture.height) - 1) + 1;
 
 			var sampling = (int)(property.Sampling * MinDetailResolution);
 			terrainData.SetDetailResolution(sampling * DetailResolutionRate, sampling);
@@ -122,7 +143,14 @@ public static class ProceduralHeightmap
 			var DefaultTerrainSize = new Vector3(texture.width, 1f, texture.height);
 			terrainData.size = (terrainSize == Vector3.one) ? DefaultTerrainSize : terrainSize;
 
-			UnityEngine.Object.Destroy(texture);
+			if (Application.isPlaying)
+			{
+				UnityEngine.Object.Destroy(texture);
+			}
+			else
+			{
+				UnityEngine.Object.DestroyImmediate(texture);
+			}
 		}
 
 		if (isVisualMesh)
@@ -168,5 +196,7 @@ public static class ProceduralHeightmap
 		}
 
 		heightmapObject.tag = TagNames.Geometry;
+
+		return terrainData.size;
 	}
 }

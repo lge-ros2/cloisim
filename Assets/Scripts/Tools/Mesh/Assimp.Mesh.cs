@@ -678,7 +678,10 @@ public static partial class MeshLoader
 			createdMeshObject.SetActive(false);
 			LoadFrameBudget.AddDiag("meshConvertMs", (System.Diagnostics.Stopwatch.GetTimestamp() - convertStartTicks) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
 #if ENABLE_MESH_CACHE
-			UnityEngine.Object.DontDestroyOnLoad(createdMeshObject);
+			if (Application.isPlaying)
+			{
+				UnityEngine.Object.DontDestroyOnLoad(createdMeshObject);
+			}
 			MeshCache.Add(cacheKey, createdMeshObject);
 #else
  			sceneMeshObject = createdMeshObject;

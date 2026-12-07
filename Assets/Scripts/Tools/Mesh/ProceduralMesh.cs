@@ -16,6 +16,18 @@ public class ProceduralMesh
 
 	private static Dictionary<int, Mesh> MeshObjectCache = new Dictionary<int, Mesh>();
 
+	// Cached meshes can be destroyed behind the cache (e.g. unused-asset cleanup in the editor); drop dead entries.
+	private static bool HasCachedMesh(in int key)
+	{
+		if (MeshObjectCache.TryGetValue(key, out var cached) && cached != null)
+		{
+			return true;
+		}
+
+		MeshObjectCache.Remove(key);
+		return false;
+	}
+
 	private const float PI = Mathf.PI;
 	private const float PI2 = PI * 2f;
 
@@ -24,7 +36,7 @@ public class ProceduralMesh
 	{
 		Mesh mesh;
 
-		if (!MeshObjectCache.ContainsKey((int)Type.BOX))
+		if (!HasCachedMesh((int)Type.BOX))
 		{
 			mesh = new Mesh();
 
@@ -155,7 +167,7 @@ public class ProceduralMesh
 		Mesh mesh;
 		var cylinderKey = (int)Type.CYLINDER * 1000000 + nbSides;
 
-		if (!MeshObjectCache.ContainsKey(cylinderKey))
+		if (!HasCachedMesh(cylinderKey))
 		{
 			mesh = CreateCone(1, 1, 1, nbSides);
 			mesh.name = "Cylinder";
@@ -382,7 +394,7 @@ public class ProceduralMesh
 		Mesh mesh;
 		var cacheKey = (int)meshType * 1000000 + nbLong * 1000 + nbLat;
 
-		if (!MeshObjectCache.ContainsKey(cacheKey))
+		if (!HasCachedMesh(cacheKey))
 		{
 			const float UnitRadius = 1f;
 			mesh = new Mesh
@@ -512,7 +524,7 @@ public class ProceduralMesh
 		var cacheKey = (int)Type.PLANE * 1000000 + resolutionX * 1000 + resolutionZ;
 		cacheKey = unchecked(cacheKey * 397 ^ normal.GetHashCode());
 
-		if (!MeshObjectCache.ContainsKey(cacheKey))
+		if (!HasCachedMesh(cacheKey))
 		{
 			mesh = new Mesh
 			{
@@ -566,7 +578,7 @@ public class ProceduralMesh
 			for (var face = 0; face < nbFaces; face++)
 			{
 				// Retrieve lower left corner from face ind
-				var i = face % (resX - 1) + (face / (resZ - 1) * resX);
+				var i = face % (resX - 1) + (face / (resX - 1) * resX);
 
 				triangles[t++] = i + resX;
 				triangles[t++] = i + 1;
@@ -588,14 +600,18 @@ public class ProceduralMesh
 
 		mesh = Object.Instantiate(MeshObjectCache[cacheKey]);
 
+		// The grid is built in the XZ plane (normal +Y); tilt it onto the requested normal.
+		var orientation = Quaternion.FromToRotation(Vector3.up, normal.normalized);
+
 		var meshVertices = mesh.vertices;
 		for (var i = 0; i < mesh.vertexCount; i++)
 		{
 			var vertex = meshVertices[i];
 			vertex.Scale(new Vector3(width, 1, length));
-			meshVertices[i] = vertex;
+			meshVertices[i] = orientation * vertex;
 		}
 		mesh.vertices = meshVertices;
+		mesh.RecalculateBounds();
 
 		return mesh;
 	}
@@ -719,6 +735,16 @@ public class ProceduralMesh
 		return mesh;
 	}
 
+	private static float SignedArea(in List<Vector2> loop)
+	{
+		var area = 0f;
+		for (int i = 0, j = loop.Count - 1; i < loop.Count; j = i++)
+		{
+			area += loop[j].x * loop[i].y - loop[i].x * loop[j].y;
+		}
+		return area * 0.5f;
+	}
+
 	public static Mesh CreatePolylines(in List<SDFormat.Polyline> polylines)
 	{
 		// Enables tesselation (before calculating constrained edges) when greater than zero.
@@ -780,6 +806,15 @@ public class ProceduralMesh
 				{
 					points.Add(SDF2Unity.Point(point));
 				}
+
+				// The triangulator closes hole loops itself and flood-fills from the left side of
+				// each edge, so holes must be counter-clockwise. SDF2Unity.Point swaps the axes and
+				// flips the winding, and Gazebo accepts either winding, so normalize it here.
+				points.RemoveAt(points.Count - 1);
+				if (SignedArea(points) < 0f)
+				{
+					points.Reverse();
+				}
 				constrainedEdgePoints.Add(points);
 			}
 		}
@@ -808,6 +843,19 @@ public class ProceduralMesh
 			Matrix4x4.TRS(Vector3.forward * halfHeight, Quaternion.identity, Vector3.one)
 		};
 		MeshExtrusion.ExtrudeMesh(planeMesh, extrudedMesh, extrusion, false);
+
+		// Triangulated as (SDF y, SDF x) and extruded along local z around 0.
+		// Re-orient to Unity space (SDF x -> Unity z, SDF y -> Unity -x) and
+		// extrude along Unity y from 0 to height like Gazebo.
+		// This mapping is a proper rotation, so triangle winding is preserved.
+		var extrudedVertices = extrudedMesh.vertices;
+		for (var i = 0; i < extrudedVertices.Length; i++)
+		{
+			var vertex = extrudedVertices[i];
+			extrudedVertices[i] = new Vector3(-vertex.x, vertex.z + halfHeight, vertex.y);
+		}
+		extrudedMesh.vertices = extrudedVertices;
+		extrudedMesh.RecalculateBounds();
 
 		return extrudedMesh;
 	}
