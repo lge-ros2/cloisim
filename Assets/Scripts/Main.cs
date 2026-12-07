@@ -1213,6 +1213,13 @@ public class Main : MonoBehaviour
 		_pluginStartTracker.ProgressChanged -= OnPluginProgressChanged;
 		_pluginStartTracker.ProgressChanged += OnPluginProgressChanged;
 
+		// Bind() fires AllStartedEvent immediately when every plugin had already started
+		// (e.g. a world with only the world plugin), before the handler above was attached.
+		if (!_pluginAllStarted && _pluginStartTracker.AllStarted)
+		{
+			OnAllPluginsStarted();
+		}
+
 		var pluginStartupDeadline = Time.realtimeSinceStartup + PluginStartupTimeoutSeconds;
 		while (!_pluginAllStarted)
 		{
