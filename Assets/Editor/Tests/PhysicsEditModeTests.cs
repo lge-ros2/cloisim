@@ -627,10 +627,18 @@ namespace CLOiSim.Tests.EditMode
 			Assert.That(PhysX5Native.FindObject(childCollider), Is.EqualTo(PhysX5Native.ObjectKind.Shape));
 		}
 
-		// A stack of boxes on a floor leaves a solver residual; more position iterations leave less.
+		// A stack of boxes resting on a floor leaves a solver residual; more position iterations leave less. Only a stack
+		// the solver cannot converge on with few iterations shows that reliably: with equal masses the residual of a
+		// resting stack is a supporting impulse that does not shrink with iterations, and the first steps are a contact
+		// transient that varies with the iteration count in no particular direction. A heavy box on top of light ones
+		// (mass ratio 20) leaves a large residual with 4 iterations and a small one with 32, so the stack settles first
+		// and the residual is averaged over the steps after that.
 		[Test]
 		public void SolverResidual_IsReportedAndShrinksWithIterations()
 		{
+			const int SettleSteps = 100;
+			const int SampleSteps = 20;
+			const float TopMass = 20f;
 			float StackResidual(int positionIterations)
 			{
 				var floor = Spawn("floor", new Vector3(0, -0.5f, 0));
@@ -644,18 +652,25 @@ namespace CLOiSim.Tests.EditMode
 					top.solverIterations = positionIterations;
 					top.solverVelocityIterations = 1;
 				}
-				for (var i = 0; i < 5; i++)
+				top.mass = TopMass;
+				for (var i = 0; i < SettleSteps; i++)
 				{
 					_physics.Simulate(0.01f);
 				}
-				Assert.That(PhysX5Native.GetSceneSolverResidual(top, out var scene), Is.EqualTo(PhysX5Native.Result.Ok));
+				var positionRms = 0f;
+				for (var i = 0; i < SampleSteps; i++)
+				{
+					_physics.Simulate(0.01f);
+					Assert.That(PhysX5Native.GetSceneSolverResidual(top, out var scene), Is.EqualTo(PhysX5Native.Result.Ok));
+					positionRms += scene.positionRms;
+				}
 				Assert.That(PhysX5Native.GetArticulationSolverResidual(top, out var own), Is.EqualTo(PhysX5Native.Result.Ok));
 				Assert.That(own.positionMax, Is.EqualTo(0f), "a box articulation has no joints of its own");
 				foreach (var go in _scene.GetRootGameObjects())
 				{
 					Object.DestroyImmediate(go);
 				}
-				return scene.positionRms;
+				return positionRms / SampleSteps;
 			}
 
 			var coarse = StackResidual(4);
