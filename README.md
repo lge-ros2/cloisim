@@ -4,7 +4,7 @@ CLOiSim is a high-performance robotics simulator built with Unity 6 for ROS 2 ba
 
 It is designed for scalable robot simulation, autonomous robot development, AMR scenarios, virtual testing, and robotics system integration with cloisim_ros.
 
-[![Unity](https://img.shields.io/badge/Unity-6-black.svg?style=flat&logo=unity)](https://unity.com/) [![ROS 2 Humble](https://img.shields.io/badge/ROS%202-Humble-blue.svg?style=flat&logo=ros)](https://docs.ros.org/en/humble/) [![ROS 2 Jazzy](https://img.shields.io/badge/ROS%202-Jazzy-green.svg?style=flat&logo=ros)](https://docs.ros.org/en/jazzy/) [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Release](https://img.shields.io/github/v/release/lge-ros2/cloisim)](https://github.com/lge-ros2/cloisim/releases)
+[![Unity](https://img.shields.io/badge/Unity-6-black.svg?style=flat&logo=unity)](https://unity.com/) [![ROS 2 Humble](https://img.shields.io/badge/ROS%202-Humble-blue.svg?style=flat&logo=ros)](https://docs.ros.org/en/humble/) [![ROS 2 Jazzy](https://img.shields.io/badge/ROS%202-Jazzy-green.svg?style=flat&logo=ros)](https://docs.ros.org/en/jazzy/) [![PhysX 5](https://img.shields.io/badge/PhysX-5-76B900.svg?style=flat&logo=nvidia)](https://github.com/lge-ros2/unity-physics-backends) [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Release](https://img.shields.io/github/v/release/lge-ros2/cloisim)](https://github.com/lge-ros2/cloisim/releases)
 
 ![multi-type-of-robots](https://github.com/lge-ros2/cloisim/assets/21001946/499fc995-0a29-454b-902f-3df77d00c7de)
 
@@ -17,6 +17,8 @@ By combining Unity's rendering and physics pipelines with ROS 2 integration thro
 ### Key Components
 - **SDF Parser**: Utilizes [sdformat-sharp](https://github.com/lge-ros2/sdformat-sharp) as a Unity package for robust and comprehensive SDF 1.6+ specification parsing.
 - **Unity Implementer**: Automated mapping of SDF elements to Unity's Visual, Collision, and Physics (ArticulationBody) components.
+- **Physics Backend**: NVIDIA PhysX 5 (default) through [unity-physics-backends](https://github.com/lge-ros2/unity-physics-backends); `Rigidbody`, `ArticulationBody` and `Collider` stay as they are.
+- **Collision Decomposition**: Convex hulls of dynamic models are built with V-HACD 4.1 via [unity-vhacd](https://github.com/lge-ros2/unity-vhacd), with an on-disk cache of the decompositions.
 - **Transport Layer**: High-performance transport of sensor data and control signals via ZeroMQ (NetMQ).
 - **Web Service**: JSON-based simulation control and monitoring through a web interface.
 
@@ -27,7 +29,7 @@ By combining Unity's rendering and physics pipelines with ROS 2 integration thro
 ## 📢 Notices
 
 > [!IMPORTANT]
-> 🚨 CLOiSim has been upgraded to **Unity 6.6** (currently 6000.6.11f1). Legacy versions based on Unity 2022.3 LTS are no longer maintained.
+> 🚨 CLOiSim has been upgraded to **Unity 6.6** (currently 6000.6.12f1). Legacy versions based on Unity 2022.3 LTS are no longer maintained.
 
 > [!WARNING]
 > ⚠️🔥 **5.4.x or later is recommended over 5.3.x.** Through 5.3.0–5.3.14, several fixes were attempted for a recurring freeze in the Unified Ray Tracing (URT) path (TLAS in-flight disposal, BVH rebuild races, GPU fence gating, TDR recovery, etc.), but the freeze kept resurfacing under load. Starting with 5.4.x, Depth Camera sensors (Depth / RealSense IR / VCSEL) have been switched from URT back to **rasterization**, which resolves this class of freeze. LiDAR remains URT-based. If you're currently on 5.3.x, upgrading to 5.4.x or later is recommended.
@@ -35,11 +37,14 @@ By combining Unity's rendering and physics pipelines with ROS 2 integration thro
 > [!WARNING]
 > ⚠️ **From 5.4.0 onward, `Ubuntu 24.04 LTS` is required on Linux.** The bundled `AssimpNetter 6.0.5` native library requires newer GLIBC/libstdc++ and may fail to load on older distributions such as Ubuntu 20.04/22.04.
 
+> [!IMPORTANT]
+> 🚨 On `develop` (the release after 5.4.4), **NVIDIA PhysX 5 is the default physics engine**, so results of existing worlds may differ from PhysX 4. To switch back, select `Tools/Physics Backend` → `PhysX 4 (Built-in)` and restart the editor. Key limitations: `Physics.IgnoreCollision` is not forwarded to the backend (articulation islands are handled by CLOiSim with `ShareCollisionGroup`), and wheel joint positions accumulate past ±π instead of wrapping. See [Limitations](https://github.com/lge-ros2/unity-physics-backends#limitations).
+
 ### Version History
 | Branch | CLOiSim Version | Unity Version | Status |
 | :--- | :--- | :--- | :--- |
 | `main` | **5.4.x (Latest Release)** | **Unity 6** | Active — release snapshots |
-| `develop` | 5.4.x+ (Rolling) | Unity 6 | Active — ongoing development toward the next release |
+| `develop` | 5.4.x+ (Rolling) | Unity 6 | Active — ongoing development toward the next release (PhysX 5 default, V-HACD 4.1) |
 | `release-5.3.14` | 5.3.x | Unity 6 | Not recommended (URT freeze) |
 | `release-4.14.6` | 4.x.x | Unity 2022.3 LTS | Maintenance |
 | `release-3.2.0` | 3.x.x | Unity 2021 | Legacy |
@@ -62,6 +67,7 @@ By combining Unity's rendering and physics pipelines with ROS 2 integration thro
 
 ### 🌍 World & Physics
 - **Physics Engine**: NVIDIA **PhysX 5** by default through the [unity-physics-backends](https://github.com/lge-ros2/unity-physics-backends) package, with Unity's built-in PhysX 4 selectable (`Tools/Physics Backend`), using the **Temporal Gauss Seidel (TGS)** solver for enhanced stability.
+- **Collision Decomposition**: V-HACD 4.1 convex decomposition for dynamic model collisions, cached on disk (options: see [Release/README.md](Release/README.md#optional-environment-variables)).
 - **World Elements**: Actors (animated characters), Lights, Heightmaps (DEM), Roads.
 - **Coordinates**: Support for Spherical Coordinates.
 - **Rendering**: URP-based high-quality visuals with specialized shaders for sensors.
@@ -102,9 +108,9 @@ CLOiSim uses a flexible plugin architecture to extend robot and world functional
 ## 🏁 Getting Started
 
 ### Prerequisites
-- **OS**: Ubuntu 24.04 LTS or Windows 10+ (older Ubuntu 20.04/22.04 not supported)
+- **OS**: Ubuntu 24.04 LTS or Windows 10+ (older Ubuntu 20.04/22.04 not supported). The PhysX 5 Windows library is built by CI but has not been verified in a Windows editor yet.
 - **Graphics**: Vulkan-capable GPU (NVIDIA RTX 20-series recommended)
-- **Unity**: Unity Editor 6000.6.11f1 (if building from source). After the first clone, start the editor, wait until the PhysX 5 backend library is installed into `Assets/Plugins/PhysX5Backend/`, then restart the editor once.
+- **Unity**: Unity Editor 6000.6.12f1 (if building from source). After the first clone, start the editor, wait until the PhysX 5 backend library is installed into `Assets/Plugins/PhysX5Backend/`, then restart the editor once. A batch build on a fresh clone has no editor start before it, so run `-executeMethod Lge.PhysicsBackend.PhysX5.Editor.NativePluginInstaller.Reinstall` first.
 
 ### Installation
 1. **Release Binary**: [Download the latest Linux version](https://github.com/lge-ros2/cloisim/releases).
@@ -143,6 +149,13 @@ To bridge simulation data to ROS 2, use the [cloisim_ros](https://github.com/lge
 
 ### 4. Running EditMode Unit Tests
 See [scripts/README.md](scripts/README.md) for detailed EditMode test runner usage and configuration.
+
+### 5. Running the Physics Benchmark
+`scripts/run-physics-benchmark.sh` measures an articulated robot (default `CLOiD_B7`) on PhysX 5 and PhysX 4 in editor batch mode and writes one CSV per backend. The editor must be closed. See [Physics Benchmark in scripts/README.md](scripts/README.md#physics-benchmark) for options and scenarios.
+
+```bash
+./scripts/run-physics-benchmark.sh --backends physx5 --robots 1,4
+```
 
 ---
 
