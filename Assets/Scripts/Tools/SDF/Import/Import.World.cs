@@ -192,10 +192,9 @@ namespace SDFormat
 					if (mainCamera != null && guiCamera != null)
 					{
 						var cameraPoseStr = guiCamera.FindElement("pose")?.Value?.GetAsString();
-						Math.Pose3d cameraPose = Math.Pose3d.Zero;
-						if (!string.IsNullOrEmpty(cameraPoseStr))
+						if (!Math.Pose3d.TryParse(cameraPoseStr, out var cameraPose))
 						{
-							cameraPose = Math.Pose3d.Parse(cameraPoseStr);
+							cameraPose = Math.Pose3d.Zero;
 						}
 
 						var viewController = guiCamera.FindElement("view_controller")?.Value?.GetAsString() ?? string.Empty;

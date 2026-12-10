@@ -10,11 +10,11 @@
       "hash": "8ffd4749941145a1a242fb6c73e1b781393e67e0"
     },
     "com.lge-ros2.sdformat": {
-      "version": "https://github.com/lge-ros2/sdformat-sharp.git?path=com.lge-ros2.sdformat",
+      "version": "https://github.com/lge-ros2/sdformat-sharp.git?path=/com.lge-ros2.sdformat#upm/16.1.0",
       "depth": 0,
       "source": "git",
       "dependencies": {},
-      "hash": "5acc9d39275db4ba20db9a46aa71003968aefc07"
+      "hash": "0eba47a456d2f155f9c867bb6d5b87df92886afc"
     },
     "com.lge-ros2.vhacd": {
       "version": "https://github.com/lge-ros2/unity-vhacd.git?path=/packages/com.lge-ros2.vhacd#upm/v0.1.2",

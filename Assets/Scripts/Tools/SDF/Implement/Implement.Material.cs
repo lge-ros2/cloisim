@@ -50,22 +50,8 @@ namespace SDFormat
 				// apply material script
 				if (!string.IsNullOrEmpty(sdfMaterial.ScriptName))
 				{
-					// Material.ScriptUri only holds the FIRST <uri> from <script>; gather all of them
-					// from the raw element so the textures directory is not dropped.
-					var scriptUri = new List<string>();
-					var scriptElem = sdfMaterial.Element?.FindElement("script");
-					if (scriptElem != null)
-					{
-						foreach (var child in scriptElem.Children)
-						{
-							if (child.Name == "uri" && !string.IsNullOrEmpty(child.Value?.StringValue))
-								scriptUri.Add(child.Value.StringValue);
-						}
-					}
-					else if (!string.IsNullOrEmpty(sdfMaterial.ScriptUri))
-					{
-						scriptUri.Add(sdfMaterial.ScriptUri);
-					}
+					// Every <script><uri>, so the textures directory is not dropped.
+					var scriptUri = new List<string>(sdfMaterial.ScriptUris);
 
 					FindMaterialFilepathAndUpdateURIs(scriptUri, out var targetMaterialFilepath, out var texturesPath);
 
