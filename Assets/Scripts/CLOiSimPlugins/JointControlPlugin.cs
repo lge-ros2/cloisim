@@ -7,6 +7,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text;
 using System.Xml;
 using Any = cloisim.msgs.Any;
 using messages = cloisim.msgs;
@@ -209,6 +210,10 @@ public class JointControlPlugin : CLOiSimPlugin
 				abByName[ab.name] = ab;
 		}
 
+		var originLog = new StringBuilder();
+		var warningLog = new StringBuilder();
+		var originCount = 0;
+
 		foreach (XmlNode jointNode in doc.SelectNodes("/robot/joint"))
 		{
 			var urdfJointName = jointNode.Attributes?["name"]?.Value ?? "(unnamed)";
@@ -220,7 +225,7 @@ public class JointControlPlugin : CLOiSimPlugin
 			if (!abByName.TryGetValue(childName, out var childAB) ||
 				!abByName.TryGetValue(parentName, out var parentAB))
 			{
-				Debug.LogWarning($"[JointOrigin] {urdfJointName}: AB not found (parent={parentName}, child={childName}) -> keep SDF2URDF origin");
+				warningLog.AppendLine($"{urdfJointName}: AB not found (parent={parentName}, child={childName}) -> keep SDF2URDF origin");
 				continue;
 			}
 
@@ -239,10 +244,17 @@ public class JointControlPlugin : CLOiSimPlugin
 			originElem.SetAttribute("rpy", string.Format(CultureInfo.InvariantCulture,
 				"{0:G8} {1:G8} {2:G8}", rpy[0], rpy[1], rpy[2]));
 
-			Debug.Log($"[JointOrigin] {urdfJointName} ({parentName}->{childName}): " +
+			originLog.AppendLine($"{urdfJointName} ({parentName}->{childName}): " +
 				$"xyz=({sdfPos.X:F4} {sdfPos.Y:F4} {sdfPos.Z:F4}) rpy=({rpy[0]:F4} {rpy[1]:F4} {rpy[2]:F4}) | " +
 				$"childWorld={childAB.transform.position} parentWorld={parentAB.transform.position}");
+			originCount++;
 		}
+
+		if (originCount > 0)
+			Debug.Log($"[JointOrigin] {gameObject.name}: {originCount} joint origin(s) injected\n{originLog}");
+
+		if (warningLog.Length > 0)
+			Debug.LogWarning($"[JointOrigin] {gameObject.name}: SDF2URDF origin kept\n{warningLog}");
 
 		return doc.OuterXml;
 	}
