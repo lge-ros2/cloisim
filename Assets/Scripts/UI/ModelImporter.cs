@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+using System.Collections.Generic;
 using UnityEngine.UI;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -15,8 +16,14 @@ public class ModelImporter : MonoBehaviour
 
 	#region variables for the object with articulation body
 	private ArticulationBody _rootArticulationBody = null;
-	private Vector3 _modelDeployOffset = Vector3.zero;
 	#endregion
+
+	private const float DeployOffsetMargin = 0.08f;
+
+	// Corners of the renderer/collider world AABBs captured at deploy start,
+	// relative to the model pivot, in the model's rotation at that time.
+	private readonly List<Vector3> _deployExtentPoints = new();
+	private Quaternion _deployBaseRotation = Quaternion.identity;
 
 	private Rigidbody _rootRigidbody = null;
 
@@ -184,11 +191,12 @@ public class ModelImporter : MonoBehaviour
 
 	public void SetModelForDeploy(in Transform targetTransform)
 	{
-		const float DeployOffsetMargin = 0.08f;
-
 		DiscardSelectedModel();
 
 		_targetObject = targetTransform;
+
+		// Before BlockSelfRaycast(): it disables the colliders of Road/Props, and a disabled collider has empty bounds.
+		CaptureDeployExtent();
 
 		BlockSelfRaycast();
 
@@ -210,24 +218,75 @@ public class ModelImporter : MonoBehaviour
 		{
 			_rootRigidbody.isKinematic = true;
 		}
+	}
 
-		var totalBound = new Bounds();
-		foreach (var renderer in _targetObject.GetComponentsInChildren<Renderer>())
-		{
-			totalBound.Encapsulate(renderer.bounds);
-		}
-
-		_modelDeployOffset.y = DeployOffsetMargin + Mathf.Max(0f, _targetObject.position.y - totalBound.min.y);
-		// Debug.Log("Deploy == " + _modelDeployOffset.y + " " + totalBound.min + ", " + totalBound.center + "," + totalBound.extents);
-
+	private void CaptureDeployExtent()
+	{
 		#region Workaround code for Wrong TerrainHeight issue
-		var terrain = targetTransform.GetComponentInChildren<Terrain>();
+		var terrain = _targetObject.GetComponentInChildren<Terrain>();
 		if (terrain != null)
 		{
 			var terrainSize = terrain.terrainData.size;
 			terrain.terrainData.size = terrainSize;
 		}
 		#endregion
+
+		Physics.SyncTransforms();
+
+		_deployBaseRotation = _targetObject.rotation;
+		_deployExtentPoints.Clear();
+
+		var pivot = _targetObject.position;
+
+		foreach (var renderer in _targetObject.GetComponentsInChildren<Renderer>())
+		{
+			AddBoundsCorners(renderer.bounds, pivot);
+		}
+
+		// Collision shapes can reach below the visual meshes; sensor volumes (triggers) do not touch the ground.
+		foreach (var collider in _targetObject.GetComponentsInChildren<Collider>())
+		{
+			if (collider.enabled && !collider.isTrigger)
+			{
+				AddBoundsCorners(collider.bounds, pivot);
+			}
+		}
+	}
+
+	private void AddBoundsCorners(in Bounds bounds, in Vector3 pivot)
+	{
+		if (bounds.size == Vector3.zero)
+		{
+			return;
+		}
+
+		var min = bounds.min - pivot;
+		var max = bounds.max - pivot;
+		for (var i = 0; i < 8; i++)
+		{
+			_deployExtentPoints.Add(new Vector3(
+				((i & 1) == 0) ? min.x : max.x,
+				((i & 2) == 0) ? min.y : max.y,
+				((i & 4) == 0) ? min.z : max.z));
+		}
+	}
+
+	/// <returns>Pivot offset from the surface point that keeps the lowest extent DeployOffsetMargin above the surface.</returns>
+	private Vector3 GetDeployOffset(in Quaternion rotation, in Vector3 up)
+	{
+		var delta = rotation * Quaternion.Inverse(_deployBaseRotation);
+		var depthBelowPivot = float.NegativeInfinity;
+		foreach (var point in _deployExtentPoints)
+		{
+			depthBelowPivot = Mathf.Max(depthBelowPivot, -Vector3.Dot(up, delta * point));
+		}
+
+		if (float.IsNegativeInfinity(depthBelowPivot))
+		{
+			depthBelowPivot = 0f;
+		}
+
+		return up * (DeployOffsetMargin + depthBelowPivot);
 	}
 
 	private bool GetPointAndNormalOnClick(out Vector3 point, out Vector3 normal)
@@ -259,7 +318,8 @@ public class ModelImporter : MonoBehaviour
 		var modelHelper = _targetObject.GetComponent<SDFormat.Helper.Model>();
 		if (modelHelper != null)
 		{
-			modelHelper.SetPose(_targetObject.localPosition + _modelDeployOffset, _targetObject.localRotation);
+			// MoveImportedObject() already lifted the model by the deploy offset.
+			modelHelper.SetPose(_targetObject.localPosition, _targetObject.localRotation);
 		}
 	}
 
@@ -302,18 +362,20 @@ public class ModelImporter : MonoBehaviour
 	{
 		if (GetPointAndNormalOnClick(out var point, out var normal))
 		{
-			if (_targetObject.position != point)
+			if (_rootArticulationBody != null)
 			{
-				if (_rootArticulationBody != null)
+				// Tilt from the rotation at deploy start; composing with the current rotation would keep turning every frame on a slope.
+				var bodyRotation = Quaternion.FromToRotation(Vector3.up, normal) * _deployBaseRotation;
+				var bodyPosition = point + GetDeployOffset(bodyRotation, normal);
+				if (_targetObject.position != bodyPosition || _targetObject.rotation != bodyRotation)
 				{
 					_rootArticulationBody.Sleep();
-					var bodyRotation = Quaternion.FromToRotation(transform.up, normal) * _rootArticulationBody.transform.rotation;
-					_rootArticulationBody.TeleportRoot(point + _modelDeployOffset, bodyRotation);
+					_rootArticulationBody.TeleportRoot(bodyPosition, bodyRotation);
 				}
-				else
-				{
-					_targetObject.position = point + _modelDeployOffset;
-				}
+			}
+			else
+			{
+				_targetObject.position = point + GetDeployOffset(_targetObject.rotation, Vector3.up);
 			}
 		}
 	}
