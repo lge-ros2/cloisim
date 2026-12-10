@@ -148,22 +148,39 @@ namespace SDFormat
 						zeroSpace[i] = 0;
 					}
 
-					_articulationBody.jointPosition = zeroSpace;
-					_articulationBody.jointVelocity = zeroSpace;
-					_articulationBody.jointForce = zeroSpace;
-
-					if (_articulationBody.jointType.Equals(UE.ArticulationJointType.FixedJoint))
-					{
-						return;
-					}
+					var isFixedJoint = _articulationBody.jointType.Equals(UE.ArticulationJointType.FixedJoint);
 
 					GetJointTarget(out var joint1Axis, out var targetJoint1, out var joint2Axis, out var targetJoint2, targetFrame);
+
 					// Debug.Log($"PoseControl {_articulationBody.name} targetJoint1={targetJoint1.ToString("F6")} targetJoint2={targetJoint2.ToString("F6")}");
 					// Debug.Log($"PoseControl {_articulationBody.name} X({_articulationBody.linearLockX}|{_articulationBody.twistLock}) Y({_articulationBody.linearLockY}|{_articulationBody.swingYLock}) Z({_articulationBody.linearLockZ}|{_articulationBody.swingZLock})");
 
 					var xDrive = _articulationBody.xDrive;
 					var yDrive = _articulationBody.yDrive;
 					var zDrive = _articulationBody.zDrive;
+
+					// A single-DOF joint whose drive holds a position (spring_stiffness > 0) starts at its
+					// drive target (SDF spring_reference), the state the drive settles to anyway, so it does
+					// not snap from zero after a reset. Joints without stiffness never reach the target and stay at zero.
+					var initialSpace = zeroSpace;
+					// Only the drive of the free DOF is configured; the drives of locked axes keep stiffness 0.
+					var stiffness = UE.Mathf.Max(xDrive.stiffness, yDrive.stiffness, zDrive.stiffness);
+					if (!isFixedJoint && _articulationBody.dofCount == 1 && stiffness > 0)
+					{
+						initialSpace[0] = _articulationBody.jointType.Equals(UE.ArticulationJointType.PrismaticJoint)
+							? targetJoint1
+							: targetJoint1 * UE.Mathf.Deg2Rad;
+					}
+
+					// Position before velocity and force, as before: the velocity/force reset must come last.
+					_articulationBody.jointPosition = initialSpace;
+					_articulationBody.jointVelocity = zeroSpace;
+					_articulationBody.jointForce = zeroSpace;
+
+					if (isFixedJoint)
+					{
+						return;
+					}
 
 					if (joint1Axis.Equals(UE.Vector3.right) || joint1Axis.Equals(UE.Vector3.left))
 					{
