@@ -466,6 +466,7 @@ namespace SDFormat
 
 					body.enabled = true;
 					body.ApplyJointVelocityLimit();
+					body.ApplySolverIterations();
 
 					if (body.isRoot)
 					{

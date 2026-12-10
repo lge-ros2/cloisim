@@ -200,8 +200,7 @@ namespace SDFormat
 				articulationBody.ResetCenterOfMass();
 				articulationBody.ResetInertiaTensor();
 
-				articulationBody.solverIterations = 0;
-				articulationBody.solverVelocityIterations = 0;
+				articulationBody.ApplySolverIterations();
 				articulationBody.linearVelocity = UE.Vector3.zero;
 				articulationBody.angularVelocity = UE.Vector3.zero;
 				articulationBody.sleepThreshold = 0.1f;

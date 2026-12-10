@@ -195,8 +195,7 @@ namespace SDFormat
 				body.linearDamping = 2;
 				body.angularDamping = 2;
 				body.jointFriction = 0;
-				body.solverIterations = 0;
-				body.solverVelocityIterations = 0;
+				body.ApplySolverIterations();
 			}
 
 			private static void MakeBallJoint(this UE.ArticulationBody body, in SDFormat.Joint joint)
@@ -322,6 +321,18 @@ namespace SDFormat
 						UE.Debug.LogWarningFormat("Check Joint type[{0}]", joint.Type);
 						break;
 				}
+			}
+
+			// The project default (10/5) does not converge the drives of legged models whose light
+			// intermediate links carry the whole body (e.g. a 0.03 kg ankle pitch link under 40-70 kg):
+			// the drives then act far softer than their stiffness and a standing robot falls over.
+			public const int SolverIterations = 30;
+			public const int SolverVelocityIterations = 15;
+
+			public static void ApplySolverIterations(this UE.ArticulationBody body)
+			{
+				body.solverIterations = SolverIterations;
+				body.solverVelocityIterations = SolverVelocityIterations;
 			}
 
 			// maxJointVelocity written by MakeJoint() while the body is still disabled (SDF

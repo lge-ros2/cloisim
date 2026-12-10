@@ -162,8 +162,7 @@ namespace SDFormat
 				articulationBody.angularDamping = 1;
 				articulationBody.jointFriction = 0f;
 
-				articulationBody.solverIterations = 0;
-				articulationBody.solverVelocityIterations = 0;
+				Implement.Joint.ApplySolverIterations(articulationBody);
 				articulationBody.linearVelocity = UE.Vector3.zero;
 				articulationBody.angularVelocity = UE.Vector3.zero;
 				articulationBody.sleepThreshold = 1f;
