@@ -1,0 +1,101 @@
+# Path rules for .github/workflows/labeler.yml (actions/labeler v5 syntax).
+
+sdf-pipeline:
+  - changed-files:
+      - any-glob-to-any-file: 'Assets/Scripts/Tools/SDF/**'
+
+physics:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'Assets/Scripts/Tools/PhysicsBackend.cs'
+          - 'Assets/Scripts/Tools/ArticulationBodyConstantForce.cs'
+          - 'Assets/Scripts/Tools/Benchmark/**'
+          - 'Assets/Scripts/Devices/Modules/Articulation.cs'
+          - 'Assets/Scripts/Devices/Modules/Motor/**'
+          - 'ProjectSettings/DynamicsManager.asset'
+          - 'scripts/run-physics-benchmark.sh'
+
+urt:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'Assets/Scripts/Devices/Modules/Base/URT*'
+          - 'Assets/Resources/Shader/*RayTrace*'
+          - 'Assets/Resources/Shader/ComputeRaygenShaderLocal.hlsl'
+          - 'Assets/Resources/Shader/URTShaderReferences.asset'
+
+devices:
+  - changed-files:
+      - any-glob-to-any-file: 'Assets/Scripts/Devices/**'
+
+plugins:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'Assets/Scripts/CLOiSimPlugins/**'
+          - '!Assets/Scripts/CLOiSimPlugins/Messages/**'
+
+messages:
+  - changed-files:
+      - any-glob-to-any-file: 'Assets/Scripts/CLOiSimPlugins/Messages/**'
+
+core:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'Assets/Scripts/Core/**'
+          - 'Assets/Scripts/Main.cs'
+
+shaders:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/*.shader'
+          - '**/*.compute'
+          - '**/*.hlsl'
+
+ui:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'Assets/Scripts/UI/**'
+          - 'Assets/UI Toolkit/**'
+
+tests:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'Assets/Editor/Tests/**'
+          - 'scripts/run-editmode-tests.sh'
+
+native:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'Assets/Scripts/Tools/StdHash/**'
+          - 'Assets/Plugins/**/*.so'
+          - 'Assets/Plugins/**/*.dll'
+          - 'Assets/Plugins/**/*.dylib'
+
+dependencies:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'Packages/**'
+          - 'ProjectSettings/ProjectVersion.txt'
+          - 'Assets/Plugins/**'
+
+docker:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'Docker/**'
+          - 'Release/**'
+
+docs:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/*.md'
+          - '.github/instructions/**'
+          - '.github/skills/**'
+          - '.github/prompts/**'
+
+ci:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '.github/workflows/**'
+          - '.github/scripts/**'
+          - '.github/repo-checks.json'
+          - '.github/labeler.yml'
+          - '.github/dependabot.yml'

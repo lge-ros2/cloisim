@@ -1,0 +1,25 @@
+# PR titles must carry a conventional prefix (feat:, fix:, ...), matching the commit style.
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  conventional-prefix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          TYPES: feat|fix|refactor|perf|chore|test|docs|build|ci|style|revert|diag|tune
+        run: |
+          if [[ "${TITLE}" =~ ^(${TYPES})(\([^\)]+\))?!?:\ .+ ]]; then
+            echo "ok: ${TITLE}"
+          else
+            echo "::error title=PR title::'${TITLE}' must start with '<type>: ' or '<type>(scope): ' where type is one of ${TYPES//|/, }"
+            exit 1
+          fi

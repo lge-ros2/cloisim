@@ -1,0 +1,47 @@
+{
+  "_comment": "Allowlists for .github/scripts/repo_checks.py. Entries here are existing debt; remove an entry once the file is fixed.",
+
+  "third_party_paths": [
+    "Assets/Plugins/",
+    "Assets/Scripts/CLOiSimPlugins/Messages/",
+    "Assets/Scripts/UI/RuntimeGizmo/",
+    "Assets/Scripts/Tools/Mesh/ConstrainedDelaunayTriangulation/"
+  ],
+
+  "shaders": {
+    "legacy_sampler_allowed": [
+      "Assets/Resources/Shader/GeometryGrass.shader",
+      "Assets/Scripts/UI/RuntimeGizmo/Resources/GizmoComposite.shader",
+      "Assets/Scripts/UI/RuntimeGizmo/Resources/OutlinePostProcess.shader"
+    ],
+    "compute_missing_target_allowed": [
+      "Assets/Resources/Shader/DepthBufferScaling.compute"
+    ],
+    "compute_missing_only_renderers_allowed": [
+      "Assets/Resources/Shader/DepthBufferScaling.compute",
+      "Assets/Resources/Shader/VCSELPrepass.compute"
+    ]
+  },
+
+  "files": {
+    "max_non_lfs_mb": 5,
+    "crlf_allowed_paths": ["Assets/Plugins/"],
+    "tracked_but_ignored_allowed": [".vscode/settings.json"],
+    "forbidden_tracked_patterns": [
+      "(^|/)mono_crash[^/]*$",
+      "\\.blob$",
+      "^(Library|Temp|Logs|Obj|Build|Builds|UserSettings|MemoryCaptures|CrashDumps|ProfilerCaptures)/",
+      "(^|/)\\.env(\\..*)?$",
+      "\\.(pem|key)$"
+    ]
+  },
+
+  "docs": {
+    "ignore_paths": [
+      ".claude/workflows/",
+      "Assets/Plugins/PhysX5Backend/",
+      "Assets/Plugins/PhysX4RefBackend/"
+    ],
+    "ignore_basename_regex": "^My[A-Z]|^Import\\.My|^Implement\\.My"
+  }
+}

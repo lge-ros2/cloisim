@@ -1,0 +1,60 @@
+# Builds the StdHash native helper for Linux and (cross-compiled) Windows, so a
+# source change cannot silently stop compiling. The committed binaries in
+# Assets/Scripts/Tools/StdHash/lib are not replaced.
+name: Native build
+
+on:
+  pull_request:
+    paths:
+      - 'Assets/Scripts/Tools/StdHash/**'
+      - '.github/workflows/native.yml'
+  push:
+    branches: [main, develop]
+    paths:
+      - 'Assets/Scripts/Tools/StdHash/**'
+      - '.github/workflows/native.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stdhash:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux, windows]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          lfs: false
+
+      - name: Install MinGW
+        if: matrix.target == 'windows'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq g++-mingw-w64-x86-64
+
+      - name: Configure
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          args=()
+          if [[ "${TARGET}" == windows ]]; then
+            # Same invocation as Assets/Scripts/Tools/StdHash/README.md
+            args+=(-DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++)
+          fi
+          cmake -S Assets/Scripts/Tools/StdHash -B build -DCMAKE_COMPILE_WARNING_AS_ERROR=ON "${args[@]}"
+
+      - name: Build
+        run: cmake --build build --verbose
+
+      - name: Check exported symbol
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          if [[ "${TARGET}" == windows ]]; then
+            x86_64-w64-mingw32-objdump -p build/StdHash.dll | grep -w GetStringHashCode
+          else
+            nm -D --defined-only build/libStdHash.so | grep -w GetStringHashCode
+          fi

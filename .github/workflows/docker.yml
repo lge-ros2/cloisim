@@ -1,0 +1,44 @@
+# Builds the runtime image from Docker/Dockerfile (which downloads the latest
+# GitHub release) and checks that the simulator landed where the entrypoint expects.
+name: Docker image
+
+on:
+  pull_request:
+    paths:
+      - 'Docker/**'
+      - 'Release/**'
+      - '.github/workflows/docker.yml'
+  push:
+    branches: [main, develop]
+    paths:
+      - 'Docker/**'
+      - 'Release/**'
+      - '.github/workflows/docker.yml'
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          lfs: false
+
+      - name: Build image
+        run: docker build --pull -t cloisim:ci Docker
+
+      - name: Smoke test
+        run: |
+          docker run --rm --entrypoint /bin/bash cloisim:ci -c '
+            set -e
+            ls /opt/CLOiSim
+            test -x /opt/CLOiSim/run.sh
+            test -x /opt/CLOiSim/CLOiSim.x86_64
+            test -d /opt/CLOiSim/CLOiSim_Data
+          '
