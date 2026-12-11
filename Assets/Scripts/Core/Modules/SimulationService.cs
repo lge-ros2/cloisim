@@ -227,7 +227,8 @@ public class SimulationService : IDisposable
 
 		SimulationControlService.SimVersion = UnityEngine.Application.version;
 
-		var markerVisualizer = Main.UIObject?.GetComponent<MarkerVisualizer>();
+		var uiObject = Main.Instance != null ? Main.UIObject : null;
+		var markerVisualizer = uiObject != null ? uiObject.GetComponent<MarkerVisualizer>() : null;
 		wsServer.AddWebSocketService(SimServicePaths.Markers, () => new MarkerVisualizerService(markerVisualizer)
 		{
 			IgnoreExtensions = true

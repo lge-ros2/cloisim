@@ -523,7 +523,6 @@ public class ProceduralMesh
 		normal = normal.normalized;
 
 		var cacheKey = (int)Type.PLANE * 1000000 + resolutionX * 1000 + resolutionZ;
-		cacheKey = unchecked(cacheKey * 397 ^ normal.GetHashCode());
 
 		if (!HasCachedMesh(cacheKey))
 		{
@@ -555,7 +554,7 @@ public class ProceduralMesh
 			var normals = new Vector3[vertices.Length];
 			for (var n = 0; n < normals.Length; n++)
 			{
-				normals[n] = normal;
+				normals[n] = Vector3.up;
 			}
 			#endregion
 
@@ -602,16 +601,19 @@ public class ProceduralMesh
 		mesh = Object.Instantiate(MeshObjectCache[cacheKey]);
 
 		// The grid is built in the XZ plane (normal +Y); tilt it onto the requested normal.
-		var orientation = Quaternion.FromToRotation(Vector3.up, normal.normalized);
+		var orientation = Quaternion.FromToRotation(Vector3.up, normal);
 
 		var meshVertices = mesh.vertices;
+		var meshNormals = mesh.normals;
 		for (var i = 0; i < mesh.vertexCount; i++)
 		{
 			var vertex = meshVertices[i];
 			vertex.Scale(new Vector3(width, 1, length));
 			meshVertices[i] = orientation * vertex;
+			meshNormals[i] = normal;
 		}
 		mesh.vertices = meshVertices;
+		mesh.normals = meshNormals;
 		mesh.RecalculateBounds();
 
 		return mesh;

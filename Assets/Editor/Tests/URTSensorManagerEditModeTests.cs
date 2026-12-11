@@ -655,7 +655,7 @@ namespace CLOiSim.Tests.EditMode
 			Assert.That(URTSensorManager.Register(camId), Is.True);
 			URTSensorManager.Unregister(camId);
 
-			var registered = (ICollection)s_registeredCamerasField.GetValue(_mgr);
+			var registered = (HashSet<EntityId>)s_registeredCamerasField.GetValue(_mgr);
 			Assert.That(registered.Count, Is.EqualTo(0), "All sensors should now be unregistered");
 			Assert.That(_mgr.enabled, Is.True, "Manager component must remain active to drain deferred frees");
 

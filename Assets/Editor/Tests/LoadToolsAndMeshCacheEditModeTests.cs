@@ -822,5 +822,22 @@ namespace CLOiSim.Tests.EditMode
 				Assert.AreEqual(0f, vertices[i].y, 1e-5f);
 			}
 		}
+
+		[Test]
+		public void CreatePlane_DownThenUpNormalSameResolution_DoesNotCollideInCache()
+		{
+			var downMesh = Track(ProceduralMesh.CreatePlane(2f, 2f, Vector3.down, 5, 5));
+			var upMesh = Track(ProceduralMesh.CreatePlane(2f, 2f, Vector3.up, 5, 5));
+
+			foreach (var n in downMesh.normals)
+			{
+				Assert.Less(Vector3.Distance(Vector3.down, n), 1e-5f);
+			}
+
+			foreach (var n in upMesh.normals)
+			{
+				Assert.Less(Vector3.Distance(Vector3.up, n), 1e-5f);
+			}
+		}
 	}
 }
