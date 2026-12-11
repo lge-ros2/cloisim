@@ -8,9 +8,11 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using System.Threading;
 using Lge.Vhacd;
 using NUnit.Framework;
@@ -156,6 +158,7 @@ namespace CLOiSim.Tests.EditMode
 	public class ModelImportCompletionTests
 	{
 		private GameObject _worldRoot;
+		private readonly List<Object> _created = new();
 
 		[SetUp]
 		public void SetUp()
@@ -166,7 +169,55 @@ namespace CLOiSim.Tests.EditMode
 		[TearDown]
 		public void TearDown()
 		{
-			Object.DestroyImmediate(_worldRoot);
+			Helper.DetachedIslandUtil.ClearDetachedSubtrees();
+
+			foreach (var item in _created)
+			{
+				if (item is GameObject go && go != null)
+				{
+					foreach (var body in go.GetComponentsInChildren<ArticulationBody>(true))
+					{
+						body.enabled = false;
+					}
+				}
+				if (item != null)
+				{
+					Object.DestroyImmediate(item);
+				}
+			}
+			_created.Clear();
+
+			if (_worldRoot != null)
+			{
+				foreach (var body in _worldRoot.GetComponentsInChildren<ArticulationBody>(true))
+				{
+					body.enabled = false;
+				}
+				Object.DestroyImmediate(_worldRoot);
+			}
+		}
+
+		private Mesh CreateTrackedBoxMesh(string name, Vector3 size)
+		{
+			var vertices = new List<Vector3>();
+			var triangles = new List<int>();
+			LoadPipelineTestUtil.AppendGridBox(vertices, triangles, Vector3.zero, size, 1);
+			var mesh = LoadPipelineTestUtil.CreateMesh(name, vertices, triangles);
+			_created.Add(mesh);
+			return mesh;
+		}
+
+		private MeshRenderer AttachBoxRenderer(Transform parent, string name, Vector3 size, string tag = null)
+		{
+			var go = new GameObject(name);
+			if (!string.IsNullOrEmpty(tag))
+			{
+				go.tag = tag;
+			}
+			go.transform.SetParent(parent, false);
+			var filter = go.AddComponent<MeshFilter>();
+			filter.sharedMesh = CreateTrackedBoxMesh(name + "-mesh", size);
+			return go.AddComponent<MeshRenderer>();
 		}
 
 		private Helper.Model CreateModel(bool isStatic = false)
@@ -316,6 +367,359 @@ namespace CLOiSim.Tests.EditMode
 			Assert.That(renderer.receiveShadows, Is.False);
 			Assert.That(model.hasRootArticulationBody, Is.True);
 			Assert.That(LoadPipelineTestUtil.GetField<ArticulationBody>(link, "_artBody"), Is.SameAs(link.GetComponent<ArticulationBody>()));
+		}
+
+		[Test]
+		public void OnImportCompleted_ArticulatedRobotWithDisabledBodies_SetsCarveOnlyStationaryFalse()
+		{
+			var model = CreateModel();
+			CreateLink(model, "base_link", 2f);
+			CreateLink(model, "arm_link", 3f);
+			var rootBody = AddRootBody(model);
+			Assert.That(rootBody.index, Is.EqualTo(-1), "Precondition: disabled ArticulationBody reports index == -1.");
+
+			model.OnImportCompleted();
+
+			var obstacle = model.GetComponent<NavMeshObstacle>();
+			Assert.That(model.hasRootArticulationBody, Is.True);
+			Assert.That(obstacle, Is.Not.Null);
+			Assert.That(obstacle.carveOnlyStationary, Is.False);
+		}
+
+		[Test]
+		public void OnImportCompleted_SingleLinkWithDisabledBodies_SetsCarveOnlyStationaryTrue()
+		{
+			var model = CreateModel();
+			CreateLink(model, "body", 1f);
+			var rootBody = AddRootBody(model);
+			Assert.That(rootBody.index, Is.EqualTo(-1));
+
+			model.OnImportCompleted();
+
+			var obstacle = model.GetComponent<NavMeshObstacle>();
+			Assert.That(model.hasRootArticulationBody, Is.True);
+			Assert.That(obstacle, Is.Not.Null);
+			Assert.That(obstacle.carveOnlyStationary, Is.True);
+		}
+
+		[Test]
+		public void OnImportCompleted_RootBodyWithoutChildLinkBodies_DestroysUnusedRootBodyEvenWhenDisabled()
+		{
+			var model = CreateModel();
+			CreateLink(model, "visual_only", null);
+			var rootBody = AddRootBody(model);
+			Assert.That(rootBody.index, Is.EqualTo(-1));
+
+			model.OnImportCompleted();
+
+			Assert.That(model.hasRootArticulationBody, Is.False);
+			Assert.That(model.GetComponent<ArticulationBody>(), Is.Null);
+			Assert.That(model.GetComponent<NavMeshObstacle>(), Is.Null);
+		}
+
+		[Test]
+		public void OnImportCompleted_CalledTwice_DoesNotAddDuplicateNavMeshObstacle()
+		{
+			var model = CreateModel();
+			CreateLink(model, "base_link", 2f);
+			CreateLink(model, "arm_link", 3f);
+			AddRootBody(model);
+
+			model.OnImportCompleted();
+			model.OnImportCompleted();
+
+			Assert.That(model.GetComponents<NavMeshObstacle>().Length, Is.EqualTo(1));
+		}
+
+		[Test]
+		public void OnImportCompleted_ExcludesCollisionRenderersFromNavMeshObstacleBounds()
+		{
+			var model = CreateModel();
+			var link = CreateLink(model, "base_link", 2f);
+			AddRootBody(model);
+
+			AttachBoxRenderer(link.transform, "visual", new Vector3(1f, 1f, 1f));
+			var collisionRoot = new GameObject("collision") { tag = TagNames.Collision };
+			collisionRoot.transform.SetParent(link.transform, false);
+			AttachBoxRenderer(collisionRoot.transform, "collision_mesh", new Vector3(10f, 10f, 10f));
+
+			model.OnImportCompleted();
+
+			var obstacle = model.GetComponent<NavMeshObstacle>();
+			Assert.That(obstacle, Is.Not.Null);
+			Assert.That(obstacle.size.x, Is.EqualTo(1f).Within(1e-3f));
+			Assert.That(obstacle.size.y, Is.EqualTo(1f).Within(1e-3f));
+			Assert.That(obstacle.size.z, Is.EqualTo(1f).Within(1e-3f));
+		}
+
+		[Test]
+		public void SpecifyPose_AfterJointReparenting_RefreshesLinkParentReferencesAndObstacleBounds()
+		{
+			var model = CreateModel();
+			var linkA = CreateLink(model, "linkA", 2f);
+			var linkB = CreateLink(model, "linkB", 3f);
+			linkA.tag = TagNames.Link;
+			linkB.tag = TagNames.Link;
+			AddRootBody(model, 1f);
+
+			AttachBoxRenderer(linkA.transform, "visualA", Vector3.one);
+			AttachBoxRenderer(linkB.transform, "visualB", Vector3.one);
+
+			// Simulate CompleteModelHelpers running before ImportJoint and SpecifyPose.
+			linkA.ResolveArticulationBodies();
+			linkB.ResolveArticulationBodies();
+			model.OnImportCompleted();
+			Assert.That(LoadPipelineTestUtil.GetField<Helper.Link>(linkB, "_parentLink"), Is.Null);
+			Assert.That(LoadPipelineTestUtil.GetField<bool>(linkB, "_isParentLinkModel"), Is.False);
+
+			// Simulate ImportJoint reparenting linkB under linkA and posing linkB at SDF X=3 (Unity Z=3).
+			linkB.transform.SetParent(linkA.transform, false);
+			linkB.Pose = new SDFormat.Math.Pose3d(3, 0, 0, 0, 0, 0);
+
+			SDFormat.Import.Util.SpecifyPose(model.gameObject);
+
+			Assert.That(LoadPipelineTestUtil.GetField<ArticulationBody>(linkB, "_artBody"), Is.SameAs(linkB.GetComponent<ArticulationBody>()));
+			Assert.That(LoadPipelineTestUtil.GetField<ArticulationBody>(linkB, "_parentArtBody"), Is.SameAs(linkA.GetComponent<ArticulationBody>()));
+			Assert.That(LoadPipelineTestUtil.GetField<Helper.Link>(linkB, "_parentLink"), Is.SameAs(linkA));
+			Assert.That(LoadPipelineTestUtil.GetField<bool>(linkB, "_isParentLinkModel"), Is.True);
+			Assert.That(LoadPipelineTestUtil.GetField<float>(linkB, "_totalMass"), Is.EqualTo(6f).Within(1e-5f));
+
+			Assert.That(model.GetComponents<NavMeshObstacle>().Length, Is.EqualTo(1));
+			var obstacle = model.GetComponent<NavMeshObstacle>();
+			Assert.That(obstacle.carveOnlyStationary, Is.False);
+			Assert.That(obstacle.size.z, Is.EqualTo(4f).Within(1e-3f));
+		}
+
+		[Test]
+		public void SpecifyPose_AfterFixedJointLeafBodyDestroyed_UpdatesLeafArtBodyTotalMassAndCarveFlag()
+		{
+			var model = CreateModel();
+			var baseLink = CreateLink(model, "base_link", 2f);
+			var leafLink = CreateLink(model, "leaf_link", 5f);
+			baseLink.tag = TagNames.Link;
+			leafLink.tag = TagNames.Link;
+			var rootBody = AddRootBody(model, 1f);
+
+			baseLink.ResolveArticulationBodies();
+			leafLink.ResolveArticulationBodies();
+			model.OnImportCompleted();
+			Assert.That(model.GetComponent<NavMeshObstacle>().carveOnlyStationary, Is.False);
+
+			// Simulate ImportJoint dropping a fixed-joint leaf's ArticulationBody and reparenting it.
+			Object.DestroyImmediate(leafLink.GetComponent<ArticulationBody>());
+			leafLink.transform.SetParent(baseLink.transform, false);
+
+			SDFormat.Import.Util.SpecifyPose(model.gameObject);
+
+			var resolvedLeafBody = LoadPipelineTestUtil.GetField<ArticulationBody>(leafLink, "_artBody");
+			Assert.That(resolvedLeafBody, Is.Not.Null);
+			Assert.That(resolvedLeafBody, Is.SameAs(baseLink.GetComponent<ArticulationBody>()));
+			Assert.That(LoadPipelineTestUtil.GetField<ArticulationBody>(leafLink, "_parentArtBody"), Is.SameAs(rootBody));
+			Assert.That(LoadPipelineTestUtil.GetField<bool>(leafLink, "_isParentLinkModel"), Is.True);
+			Assert.That(LoadPipelineTestUtil.GetField<float>(leafLink, "_totalMass"), Is.EqualTo(3f).Within(1e-5f));
+			Assert.That(LoadPipelineTestUtil.GetField<float>(baseLink, "_totalMass"), Is.EqualTo(3f).Within(1e-5f));
+			Assert.That(model.GetComponent<NavMeshObstacle>().carveOnlyStationary, Is.True);
+		}
+
+		[Test]
+		public void SpecifyPose_SplitOffIslandLinks_HaveArticulationBodiesResolved()
+		{
+			var model = CreateModel();
+			model.name = "split_robot";
+			var armLink = CreateLink(model, "arm_link", 2f);
+			var handBase = CreateLink(model, "hand_base", 1.5f);
+			var fingerLink = CreateLink(model, "finger_link", 0.5f);
+			armLink.tag = TagNames.Link;
+			handBase.tag = TagNames.Link;
+			fingerLink.tag = TagNames.Link;
+			AddRootBody(model, 1f);
+
+			handBase.transform.SetParent(armLink.transform, false);
+			fingerLink.transform.SetParent(handBase.transform, false);
+
+			armLink.ResolveArticulationBodies();
+			handBase.ResolveArticulationBodies();
+			fingerLink.ResolveArticulationBodies();
+			Assert.That(LoadPipelineTestUtil.GetField<Helper.Link>(handBase, "_parentLink"), Is.SameAs(armLink));
+			Assert.That(LoadPipelineTestUtil.GetField<bool>(handBase, "_isParentLinkModel"), Is.True);
+
+			var pendingSplits = new List<(Transform parentLink, Transform childRoot, string rootModelName)>
+			{
+				(armLink.transform, handBase.transform, model.name)
+			};
+
+			SDFormat.Import.Util.SpecifyPose(model.gameObject, pendingSplits);
+
+			if (!handBase.transform.IsChildOf(_worldRoot.transform))
+			{
+				var detachedContainer = Main.WorldRoot != null
+					? Main.WorldRoot.transform.Find($"{model.name}_DetachedIslands")?.gameObject
+					: handBase.transform.root.gameObject;
+				if (detachedContainer != null)
+				{
+					_created.Add(detachedContainer);
+				}
+			}
+
+			Assert.That(handBase.transform.IsChildOf(armLink.transform), Is.False);
+			Assert.That(LoadPipelineTestUtil.GetField<ArticulationBody>(handBase, "_artBody"), Is.SameAs(handBase.GetComponent<ArticulationBody>()));
+			Assert.That(LoadPipelineTestUtil.GetField<ArticulationBody>(handBase, "_parentArtBody"), Is.Null);
+			Assert.That(LoadPipelineTestUtil.GetField<Helper.Link>(handBase, "_parentLink"), Is.Null);
+			Assert.That(LoadPipelineTestUtil.GetField<bool>(handBase, "_isParentLinkModel"), Is.False);
+
+			Assert.That(LoadPipelineTestUtil.GetField<ArticulationBody>(fingerLink, "_artBody"), Is.SameAs(fingerLink.GetComponent<ArticulationBody>()));
+			Assert.That(LoadPipelineTestUtil.GetField<ArticulationBody>(fingerLink, "_parentArtBody"), Is.SameAs(handBase.GetComponent<ArticulationBody>()));
+			Assert.That(LoadPipelineTestUtil.GetField<Helper.Link>(fingerLink, "_parentLink"), Is.SameAs(handBase));
+			Assert.That(LoadPipelineTestUtil.GetField<bool>(fingerLink, "_isParentLinkModel"), Is.True);
+		}
+	}
+
+	public class ImportBaseDiagnosticsTests
+	{
+		private sealed class StubImporter : SDFormat.Import.Base
+		{
+			private readonly Action<SDFormat.Model> _onImportModel;
+
+			public StubImporter(Action<SDFormat.Model> onImportModel = null)
+			{
+				_onImportModel = onImportModel;
+			}
+
+			protected override IEnumerator ImportModel(SDFormat.Model model, object parentObject, Action<object> onCreatedRoot)
+			{
+				_onImportModel?.Invoke(model);
+				yield break;
+			}
+		}
+
+		private static void StepCoroutine(IEnumerator routine)
+		{
+			while (routine.MoveNext())
+			{
+				if (routine.Current is IEnumerator nested)
+				{
+					StepCoroutine(nested);
+				}
+			}
+		}
+
+		private static IEnumerator BusyRoutine(int sleepMs)
+		{
+			Thread.Sleep(sleepMs);
+			yield return null;
+		}
+
+		private static double MaxNumericValue(string text)
+		{
+			var max = 0.0;
+			foreach (Match match in Regex.Matches(text, @"\d+(?:\.\d+)?"))
+			{
+				if (double.TryParse(match.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) && value > max)
+				{
+					max = value;
+				}
+			}
+			return max;
+		}
+
+		private static string ExtractDiagSegment(string logLine)
+		{
+			var separator = logLine.IndexOf(" | ", StringComparison.Ordinal);
+			Assert.That(separator, Is.GreaterThanOrEqualTo(0), $"Missing diag separator in log: {logLine}");
+			return logLine.Substring(separator + 3);
+		}
+
+		[SetUp]
+		public void SetUp()
+		{
+			LoadFrameBudget.TakeDiagReport();
+		}
+
+		[TearDown]
+		public void TearDown()
+		{
+			LoadFrameBudget.TakeDiagReport();
+		}
+
+		[Test]
+		public void StartWorld_FlushesDiagnosticsAndLogsLoadTime_WithoutLeakingIntoSubsequentModel()
+		{
+			var emptyReport = LoadFrameBudget.TakeDiagReport();
+
+			// Seed stale diagnostics before Start(World) to verify both pre-start reset and finally flush.
+			LoadPipelineTestUtil.Drive(BusyRoutine(50));
+			var staleReport = LoadFrameBudget.TakeDiagReport();
+			Assert.That(MaxNumericValue(staleReport), Is.GreaterThanOrEqualTo(40.0),
+				$"Precondition: expected >= 40ms in LoadFrameBudget report, got '{staleReport}'.");
+
+			LoadPipelineTestUtil.Drive(BusyRoutine(50));
+
+			var logs = new List<string>();
+			void OnLog(string condition, string stackTrace, LogType type) => logs.Add(condition);
+			Application.logMessageReceived += OnLog;
+			try
+			{
+				var importer = new StubImporter();
+				StepCoroutine(importer.Start(new SDFormat.World { Name = "diag_world" }));
+
+				Assert.That(LoadFrameBudget.TakeDiagReport(), Is.EqualTo(emptyReport),
+					"Start(World) must flush LoadFrameBudget diagnostics in finally.");
+
+				StepCoroutine(importer.Start(new SDFormat.Model { Name = "diag_model" }));
+
+				Assert.That(LoadFrameBudget.TakeDiagReport(), Is.EqualTo(emptyReport),
+					"Start(Model) must flush LoadFrameBudget diagnostics in finally.");
+			}
+			finally
+			{
+				Application.logMessageReceived -= OnLog;
+			}
+
+			var worldLog = logs.FirstOrDefault(m => m.Contains("[LoadTime] world 'diag_world':"));
+			var modelLog = logs.FirstOrDefault(m => m.Contains("[LoadTime] model 'diag_model':"));
+			Assert.That(worldLog, Is.Not.Null, "Start(World) should log a [LoadTime] world summary.");
+			Assert.That(modelLog, Is.Not.Null, "Start(Model) should log a [LoadTime] model summary.");
+
+			Assert.That(MaxNumericValue(ExtractDiagSegment(worldLog)), Is.LessThan(25.0),
+				$"Start(World) should clear pre-existing stale counters before running: {worldLog}");
+			Assert.That(MaxNumericValue(ExtractDiagSegment(modelLog)), Is.LessThan(25.0),
+				$"Start(Model) should not inherit world counters: {modelLog}");
+		}
+
+		[Test]
+		public void StartModel_DiscardsStaleDiagnosticsBeforeRunning_AndRecordsOwnWork()
+		{
+			var emptyReport = LoadFrameBudget.TakeDiagReport();
+
+			// Leave 50ms of stale diagnostics in LoadFrameBudget before Start(Model).
+			LoadPipelineTestUtil.Drive(BusyRoutine(50));
+
+			var logs = new List<string>();
+			void OnLog(string condition, string stackTrace, LogType type) => logs.Add(condition);
+			Application.logMessageReceived += OnLog;
+			try
+			{
+				var fastImporter = new StubImporter();
+				StepCoroutine(fastImporter.Start(new SDFormat.Model { Name = "fast_model" }));
+
+				var slowImporter = new StubImporter(_ => Thread.Sleep(50));
+				StepCoroutine(slowImporter.Start(new SDFormat.Model { Name = "slow_model" }));
+			}
+			finally
+			{
+				Application.logMessageReceived -= OnLog;
+			}
+
+			var fastLog = logs.FirstOrDefault(m => m.Contains("[LoadTime] model 'fast_model':"));
+			var slowLog = logs.FirstOrDefault(m => m.Contains("[LoadTime] model 'slow_model':"));
+			Assert.That(fastLog, Is.Not.Null);
+			Assert.That(slowLog, Is.Not.Null);
+
+			Assert.That(MaxNumericValue(ExtractDiagSegment(fastLog)), Is.LessThan(25.0),
+				$"Stale diagnostics leaked into fast_model: {fastLog}");
+			Assert.That(MaxNumericValue(ExtractDiagSegment(slowLog)), Is.GreaterThanOrEqualTo(40.0),
+				$"slow_model's own work should be reflected in diagnostics: {slowLog}");
+			Assert.That(LoadFrameBudget.TakeDiagReport(), Is.EqualTo(emptyReport));
 		}
 	}
 

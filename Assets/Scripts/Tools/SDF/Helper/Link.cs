@@ -134,7 +134,7 @@ namespace SDFormat
 					}
 				}
 
-				_isParentLinkModel = transform.parent.CompareTag(TagNames.Link);
+				_isParentLinkModel = transform.parent != null && transform.parent.CompareTag(TagNames.Link);
 
 				// Self collision is ignored later, from SpecifyPose(), once every
 				// link's colliders (and its siblings') actually exist. Doing it here in

@@ -36,7 +36,8 @@ namespace SDFormat
 				base.Start();
 			}
 
-			// Called by the importer once this model, its links and nested models exist (before joints and poses).
+			// Called by the importer once this model, its links and nested models exist (before joints and poses),
+			// and refreshed again in SpecifyPose() once joints, fixed-joint leaf AB drops, and poses are finalized.
 			// Not done in Start(): an import spans many frames, so Start() may run while the model is still incomplete.
 			public void OnImportCompleted()
 			{
@@ -49,58 +50,105 @@ namespace SDFormat
 				{
 					if (IsFirstChild)
 					{
-						var childArticulationBodies = GetComponentsInChildren<UE.ArticulationBody>();
+						var childArticulationBodies = GetComponentsInChildren<UE.ArticulationBody>(true);
 
-						if (childArticulationBodies.Length == 1 && childArticulationBodies[0].index == 0)
+						if (childArticulationBodies.Length == 1 && childArticulationBodies[0].gameObject == gameObject)
 						{
 							// remove root articulation body if there are no articulation body in children
-							Destroy(childArticulationBodies[0]);
+							childArticulationBodies[0].enabled = false;
+							DestroyImmediate(childArticulationBodies[0]);
 							hasRootArticulationBody = false;
 						}
 						else if (childArticulationBodies.Length > 1)
 						{
 							hasRootArticulationBody = true;
 						}
+						else
+						{
+							hasRootArticulationBody = false;
+						}
 					}
 
 					if (hasRootArticulationBody)
 					{
-						var carveOnlyStationary = IsRobotModel() ? false : true;
+						var carveOnlyStationary = !IsRobotModel();
 						AddNavMeshObstalce(carveOnlyStationary);
 					}
+					else if (TryGetComponent<UEAI.NavMeshObstacle>(out var existingObstacle))
+					{
+						DestroyImmediate(existingObstacle);
+					}
 				}
+			}
+
+			// Collision renderers are Destroy()ed at the end of the frame once colliders are built,
+			// so skip any renderer under a Collision ancestor to keep obstacle bounds visual-only.
+			private static bool IsUnderCollision(UE.Transform target)
+			{
+				for (var current = target; current != null; current = current.parent)
+				{
+					if (current.CompareTag(TagNames.Collision))
+					{
+						return true;
+					}
+				}
+
+				return false;
 			}
 
 			private void AddNavMeshObstalce(in bool carveOnlyStationary)
 			{
 				var bounds = new UE.Bounds();
+				var hasBounds = false;
 				var renderers = transform.GetComponentsInChildren<UE.Renderer>();
 				for (var i = 0; i < renderers.Length; i++)
 				{
-					bounds.Encapsulate(renderers[i].bounds.size);
+					if (IsUnderCollision(renderers[i].transform))
+					{
+						continue;
+					}
+
+					var rendererBounds = renderers[i].bounds;
+					if (rendererBounds.size == UE.Vector3.zero)
+					{
+						continue;
+					}
+
+					if (!hasBounds)
+					{
+						bounds = rendererBounds;
+						hasBounds = true;
+					}
+					else
+					{
+						bounds.Encapsulate(rendererBounds);
+					}
 				}
 
-				var navMeshObstacle = gameObject.AddComponent<UEAI.NavMeshObstacle>();
+				if (!TryGetComponent<UEAI.NavMeshObstacle>(out var navMeshObstacle))
+				{
+					navMeshObstacle = gameObject.AddComponent<UEAI.NavMeshObstacle>();
+				}
+
 				navMeshObstacle.carving = true;
 				navMeshObstacle.carveOnlyStationary = carveOnlyStationary;
 				navMeshObstacle.carvingMoveThreshold = CarvingMoveThreshold;
 				navMeshObstacle.carvingTimeToStationary = CarvingTimeToStationary;
-				navMeshObstacle.size = transform.rotation * bounds.size;
+
+				var localSize = hasBounds ? UE.Quaternion.Inverse(transform.rotation) * bounds.size : UE.Vector3.zero;
+				navMeshObstacle.size = new UE.Vector3(
+					UE.Mathf.Abs(localSize.x),
+					UE.Mathf.Abs(localSize.y),
+					UE.Mathf.Abs(localSize.z));
 			}
 
 			private bool IsRobotModel()
 			{
-				var artBodies = GetComponentsInChildren<UE.ArticulationBody>();
-				var artMaxIndex = 0;
-				foreach (var artBody in artBodies)
-				{
-					if (artBody.index > artMaxIndex)
-					{
-						artMaxIndex = artBody.index;
-					}
-				}
-
-				return (artMaxIndex > 1) ? true : false;
+				// Root ArticulationBody (index 0) + 1 link (index 1) is a single-body prop;
+				// 2+ links (3+ bodies total) indicates an articulated robot. Counting bodies
+				// instead of checking body.index > 1 also works while bodies are disabled
+				// (Unity reports index == -1 before SpecifyPose() enables them).
+				return GetComponentsInChildren<UE.ArticulationBody>(true).Length > 2;
 			}
 
 			private void ConvertToStaticLink()

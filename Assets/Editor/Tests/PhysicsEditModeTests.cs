@@ -251,6 +251,17 @@ namespace CLOiSim.Tests.EditMode
 			Assert.That(_body.swingYLock, Is.EqualTo(ArticulationDofLock.FreeMotion));
 			Assert.That(_body.swingZLock, Is.EqualTo(ArticulationDofLock.FreeMotion));
 		}
+
+		[TestCase(0.0, false)]
+		[TestCase(-1.0, false)]
+		[TestCase(double.PositiveInfinity, false)]
+		[TestCase(double.NegativeInfinity, false)]
+		[TestCase(double.NaN, false)]
+		[TestCase(3.5, true)]
+		public void HasVelocityLimit_AcceptsOnlyPositiveFiniteValues(double maxVelocity, bool expected)
+		{
+			Assert.That(SDFormat.Implement.Joint.HasVelocityLimit(maxVelocity), Is.EqualTo(expected));
+		}
 	}
 
 	// Motor.CheckDriveType switches an undamped Force drive to Velocity, otherwise the wheel
@@ -440,6 +451,65 @@ namespace CLOiSim.Tests.EditMode
 			Simulate(1);
 
 			Assert.That(body.maxJointVelocity, Is.EqualTo(4.0f).Within(1e-4f));
+		}
+
+		[Test]
+		public void MakeJoint_RevoluteAndPrismatic_UnlimitedVelocityPreservesDefaultAndPositiveApplies(
+			[Values(SDFormat.JointType.Revolute, SDFormat.JointType.Prismatic)] SDFormat.JointType jointType,
+			[Values(0.0, -1.0, double.PositiveInfinity, 3.5)] double maxVelocity)
+		{
+			var root = Spawn("robot", Vector3.zero);
+			var rootBody = root.AddComponent<ArticulationBody>();
+			rootBody.immovable = true;
+
+			var link = new GameObject("link");
+			link.transform.SetParent(root.transform, false);
+			var body = link.AddComponent<ArticulationBody>();
+			body.anchorRotation = Quaternion.identity;
+			var defaultVelocity = body.maxJointVelocity;
+			Assert.That(defaultVelocity, Is.GreaterThan(0f));
+
+			var axis = new SDFormat.JointAxis
+			{
+				Xyz = new SDFormat.Math.Vector3d(0, 0, 1),
+				MaxVelocity = maxVelocity
+			};
+			SDFormat.Implement.Joint.MakeJoint(body, new SDFormat.Joint { Type = jointType, Axis = axis });
+			Simulate(1);
+
+			var expected = SDFormat.Implement.Joint.HasVelocityLimit(maxVelocity) ? (float)maxVelocity : defaultVelocity;
+			Assert.That(body.maxJointVelocity, Is.EqualTo(expected).Within(1e-4f));
+		}
+
+		[TestCase(-1.0, 4.0, 4.0f)]
+		[TestCase(4.0, 0.0, 4.0f)]
+		[TestCase(6.0, 2.5, 2.5f)]
+		[TestCase(0.0, -1.0, float.NaN)]
+		public void MakeJoint_Revolute2_CombinesValidVelocityLimitsOnly(double maxVel1, double maxVel2, float expectedOrNaN)
+		{
+			var root = Spawn("robot", Vector3.zero);
+			var rootBody = root.AddComponent<ArticulationBody>();
+			rootBody.immovable = true;
+
+			var link = new GameObject("link");
+			link.transform.SetParent(root.transform, false);
+			var body = link.AddComponent<ArticulationBody>();
+			body.anchorRotation = Quaternion.identity;
+			var defaultVelocity = body.maxJointVelocity;
+			Assert.That(defaultVelocity, Is.GreaterThan(0f));
+
+			var axis1 = new SDFormat.JointAxis { Xyz = new SDFormat.Math.Vector3d(0, 0, 1), MaxVelocity = maxVel1 };
+			var axis2 = new SDFormat.JointAxis { Xyz = new SDFormat.Math.Vector3d(0, 1, 0), MaxVelocity = maxVel2 };
+			SDFormat.Implement.Joint.MakeJoint(body, new SDFormat.Joint
+			{
+				Type = SDFormat.JointType.Revolute2,
+				Axis = axis1,
+				Axis2 = axis2
+			});
+			Simulate(1);
+
+			var expected = float.IsNaN(expectedOrNaN) ? defaultVelocity : expectedOrNaN;
+			Assert.That(body.maxJointVelocity, Is.EqualTo(expected).Within(1e-4f));
 		}
 
 		// Every joint property MakeJoint() writes while the body is disabled (the SDF import

@@ -333,12 +333,19 @@ namespace SDFormat
 							continue;
 						}
 
+						var worldRoot = Main.Instance != null ? Main.WorldRoot : null;
+						var worldRootTransform = worldRoot != null ? worldRoot.transform : rootObject.transform.parent;
 						var containerName = $"{rootModelName ?? "Unknown"}_DetachedIslands";
-						var container = Main.WorldRoot.transform.Find(containerName)?.gameObject;
+						var container = worldRootTransform != null
+							? worldRootTransform.Find(containerName)?.gameObject
+							: null;
 						if (container == null)
 						{
 							container = new UE.GameObject(containerName);
-							container.transform.SetParent(Main.WorldRoot.transform, false);
+							if (worldRootTransform != null)
+							{
+								container.transform.SetParent(worldRootTransform, false);
+							}
 						}
 
 						// Resolve the owning model BEFORE reparenting: once the detached
@@ -483,6 +490,34 @@ namespace SDFormat
 					foreach (var (parentLink, childRoot, _) in pendingIslandSplits)
 					{
 						ShareIslandCollisionGroup(parentLink, childRoot);
+					}
+				}
+
+				// Refresh model and link helpers after joints, fixed-joint leaf AB drops,
+				// poses, island splits, and ArticulationBody enables are all finalized.
+				foreach (var modelHelper in rootObject.GetComponentsInChildren<Helper.Model>())
+				{
+					modelHelper.OnImportCompleted();
+				}
+
+				foreach (var linkHelper in rootObject.GetComponentsInChildren<Helper.Link>())
+				{
+					linkHelper.ResolveArticulationBodies();
+				}
+
+				if (pendingIslandSplits != null)
+				{
+					foreach (var (_, childRoot, _) in pendingIslandSplits)
+					{
+						if (childRoot == null)
+						{
+							continue;
+						}
+
+						foreach (var linkHelper in childRoot.GetComponentsInChildren<Helper.Link>())
+						{
+							linkHelper.ResolveArticulationBodies();
+						}
 					}
 				}
 

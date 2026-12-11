@@ -15,14 +15,6 @@ namespace SDFormat
 	{
 		public partial class Loader : Base
 		{
-			// SDF: a negative velocity means no limit. URDF exporters write velocity="0" for joints without one, so a
-			// limit of 0 is taken as none as well (PhysX 5 enforces it in every solver iteration and the joint drive
-			// then cannot hold its target).
-			private static bool HasVelocityLimit(in double maxVelocity)
-			{
-				return !double.IsInfinity(maxVelocity) && maxVelocity > 0;
-			}
-
 			protected override void ImportJoint(in Joint joint, in object parentObject)
 			{
 				var targetObject = parentObject as UE.GameObject;
@@ -236,7 +228,7 @@ namespace SDFormat
 						}
 
 #if true // TODO: Candidate to remove due to AriticulationBody.maxJointVelocity
-						if (HasVelocityLimit(joint.Axis.MaxVelocity))
+						if (Implement.Joint.HasVelocityLimit(joint.Axis.MaxVelocity))
 						{
 							linkHelper.JointAxisLimitVelocity = (float)joint.Axis.MaxVelocity;
 						}
@@ -256,7 +248,7 @@ namespace SDFormat
 						axis2SpringReference = SDF2Unity.CurveOrientation((float)joint.Axis2.SpringReference);
 
 #if true // TODO: Candidate to remove due to AriticulationBody.maxJointVelocity
-						if (HasVelocityLimit(joint.Axis2.MaxVelocity))
+						if (Implement.Joint.HasVelocityLimit(joint.Axis2.MaxVelocity))
 						{
 							linkHelper.JointAxis2LimitVelocity = (float)joint.Axis2.MaxVelocity;
 						}

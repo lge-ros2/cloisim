@@ -212,6 +212,9 @@ namespace SDFormat
 					CollectMeshReferences(model, meshes);
 				}
 
+				LoadFrameBudget.TakeDiagReport();
+				var loadWatch = System.Diagnostics.Stopwatch.StartNew();
+				var startFrame = UE.Time.frameCount;
 				MeshLoader.BeginPrefetch(meshes);
 				try
 				{
@@ -221,6 +224,7 @@ namespace SDFormat
 				{
 					MeshLoader.EndPrefetch();
 					LoadLog.Flush(world.Name);
+					UE.Debug.Log($"[LoadTime] world '{world.Name}': {loadWatch.Elapsed.TotalSeconds:F2}s over {UE.Time.frameCount - startFrame} frames | {LoadFrameBudget.TakeDiagReport()}");
 				}
 			}
 
@@ -229,6 +233,7 @@ namespace SDFormat
 				var meshes = new List<(string uri, string subMesh)>();
 				CollectMeshReferences(model, meshes);
 
+				LoadFrameBudget.TakeDiagReport();
 				var loadWatch = System.Diagnostics.Stopwatch.StartNew();
 				var startFrame = UE.Time.frameCount;
 				MeshLoader.BeginPrefetch(meshes);

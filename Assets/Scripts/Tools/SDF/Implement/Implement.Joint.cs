@@ -93,6 +93,11 @@ namespace SDFormat
 				}
 			}
 
+			// SDF: a negative velocity means no limit. URDF exporters write velocity="0" for joints without one, so a
+			// limit of 0 is taken as none as well (PhysX 5 enforces it in every solver iteration and the joint drive
+			// then cannot hold its target).
+			public static bool HasVelocityLimit(in double maxVelocity) => !double.IsInfinity(maxVelocity) && maxVelocity > 0;
+
 			public static void MakeRevoluteJoint(this UE.ArticulationBody body, in JointAxis axis)
 			{
 				body.jointType = UE.ArticulationJointType.SphericalJoint;
@@ -113,7 +118,10 @@ namespace SDFormat
 				drive.damping = (float)axis.Damping;
 
 				body.jointFriction = (float)axis.Friction;
-				body.maxJointVelocity = (float)axis.MaxVelocity;
+				if (HasVelocityLimit(axis.MaxVelocity))
+				{
+					body.maxJointVelocity = (float)axis.MaxVelocity;
+				}
 
 				var jointAxis = axis.Xyz.ToUnity().normalized;
 
@@ -162,7 +170,17 @@ namespace SDFormat
 				var axis2JointFriction = (float)axis2.Friction;
 
 				body.jointFriction = UE.Mathf.Min(body.jointFriction, axis2JointFriction);
-				body.maxJointVelocity = UE.Mathf.Min(body.maxJointVelocity, (float)axis2.MaxVelocity);
+
+				var hasLimit1 = HasVelocityLimit(axis1.MaxVelocity);
+				var hasLimit2 = HasVelocityLimit(axis2.MaxVelocity);
+				if (hasLimit1 && hasLimit2)
+				{
+					body.maxJointVelocity = UE.Mathf.Min((float)axis1.MaxVelocity, (float)axis2.MaxVelocity);
+				}
+				else if (hasLimit2)
+				{
+					body.maxJointVelocity = (float)axis2.MaxVelocity;
+				}
 
 				var joint2Axis = axis2.Xyz.ToUnity().normalized;
 
@@ -244,7 +262,10 @@ namespace SDFormat
 					drive.upperLimit = (float)axis.Upper;
 				}
 
-				body.maxJointVelocity = (float)axis.MaxVelocity;
+				if (HasVelocityLimit(axis.MaxVelocity))
+				{
+					body.maxJointVelocity = (float)axis.MaxVelocity;
+				}
 
 				drive.forceLimit = double.IsInfinity(axis.Effort) ? float.MaxValue : (float)axis.Effort;
 
