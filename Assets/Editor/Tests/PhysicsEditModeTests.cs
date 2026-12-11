@@ -5,6 +5,7 @@
  */
 
 using System.IO;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEditor.SceneManagement;
@@ -782,6 +783,304 @@ namespace CLOiSim.Tests.EditMode
 			{
 				Assert.That(separation, Is.GreaterThan(0.19f), "overlapping articulations must push each other apart");
 			}
+		}
+
+		[Test]
+		public void SideChannel_VersionAndInvalidArgumentContracts()
+		{
+			Assert.That(PhysX5Native.Version, Is.GreaterThanOrEqualTo(3u),
+				"CLOiSim relies on ShareCollisionGroup (v2) and SolverResidual (v3)");
+			Assert.That(PhysX5Native.EntityIdOf(null), Is.EqualTo(0UL));
+			Assert.That(PhysX5Native.FindObject(null), Is.EqualTo(PhysX5Native.ObjectKind.None));
+
+			var go = Spawn("probe", new Vector3(0, 5, 0));
+			var body = go.AddComponent<ArticulationBody>();
+			body.useGravity = false;
+
+			var disabledGo = Spawn("disabled", new Vector3(1, 5, 0));
+			var disabledBody = disabledGo.AddComponent<ArticulationBody>();
+			disabledBody.enabled = false;
+			_physics.Simulate(0.01f);
+
+			Assert.That(PhysX5Native.FindObject(disabledBody), Is.EqualTo(PhysX5Native.ObjectKind.None),
+				"disabled ArticulationBody has no live backend link");
+			Assert.That(PhysX5Native.ShareCollisionGroup(null, body), Is.EqualTo(PhysX5Native.Result.InvalidArgument));
+			Assert.That(PhysX5Native.ShareCollisionGroup(body, null), Is.EqualTo(PhysX5Native.Result.InvalidArgument));
+			Assert.That(PhysX5Native.GetSceneSolverResidual(null, out _), Is.EqualTo(PhysX5Native.Result.InvalidArgument));
+			Assert.That(PhysX5Native.GetSceneSolverResidual(go.transform, out _), Is.EqualTo(PhysX5Native.Result.NotFound));
+			Assert.That(PhysX5Native.GetArticulationSolverResidual(null, out _), Is.EqualTo(PhysX5Native.Result.InvalidArgument));
+			Assert.That(PhysX5Native.GetArticulationSolverResidual(disabledBody, out _), Is.EqualTo(PhysX5Native.Result.NotFound));
+		}
+
+		[Test]
+		public void SharedCollisionGroup_IsIsolatedFromUnrelatedBodies()
+		{
+			ArticulationBody MakeBox(string name, float x)
+			{
+				var go = Spawn(name, new Vector3(x, 5, 0));
+				go.AddComponent<BoxCollider>().size = new Vector3(0.2f, 0.2f, 0.2f);
+				var body = go.AddComponent<ArticulationBody>();
+				body.useGravity = false;
+				return body;
+			}
+
+			var a = MakeBox("a", 0f);
+			var b = MakeBox("b", 0.1f);
+			var unrelated = MakeBox("unrelated", 0.22f); // overlaps b, not a
+
+			Assert.That(PhysX5Native.ShareCollisionGroup(b, a), Is.EqualTo(PhysX5Native.Result.Ok));
+
+			for (var i = 0; i < 50; i++)
+			{
+				_physics.Simulate(0.01f);
+			}
+
+			Assert.That(unrelated.transform.position.x - b.transform.position.x, Is.GreaterThan(0.19f),
+				"unrelated articulation must still collide with b and push apart");
+			Assert.That(b.transform.position.x, Is.LessThan(0.08f),
+				"collision with unrelated body must push b leftward toward/through a");
+			Assert.That(Mathf.Abs(a.transform.position.x), Is.LessThan(1e-3f),
+				"a shares a group with b and must stay undisturbed as b passes through it");
+		}
+
+		[Test]
+		public void SharedCollisionGroup_TransitiveAcrossMultipleIslands()
+		{
+			ArticulationBody MakeBox(string name, float x)
+			{
+				var go = Spawn(name, new Vector3(x, 5, 0));
+				go.AddComponent<BoxCollider>().size = new Vector3(0.2f, 0.2f, 0.2f);
+				var body = go.AddComponent<ArticulationBody>();
+				body.useGravity = false;
+				return body;
+			}
+
+			var a = MakeBox("a", 0f);
+			var b = MakeBox("b", 0.05f);
+			var c = MakeBox("c", 0.1f);
+
+			Assert.That(PhysX5Native.ShareCollisionGroup(b, a), Is.EqualTo(PhysX5Native.Result.Ok));
+			Assert.That(PhysX5Native.ShareCollisionGroup(c, b), Is.EqualTo(PhysX5Native.Result.Ok));
+
+			for (var i = 0; i < 50; i++)
+			{
+				_physics.Simulate(0.01f);
+			}
+
+			Assert.That(b.transform.position.x - a.transform.position.x, Is.EqualTo(0.05f).Within(1e-3f));
+			Assert.That(c.transform.position.x - a.transform.position.x, Is.EqualTo(0.1f).Within(1e-3f));
+		}
+
+		[Test]
+		public void WheelJointPosition_AccumulatesContinuouslyPastPi()
+		{
+			var root = Spawn("chassis", new Vector3(0, 2, 0));
+			var rootBody = root.AddComponent<ArticulationBody>();
+			rootBody.immovable = true;
+
+			var wheelGo = new GameObject("wheel");
+			wheelGo.transform.SetParent(root.transform, false);
+			wheelGo.transform.localPosition = new Vector3(0, 0, 0.5f);
+			var wheel = wheelGo.AddComponent<ArticulationBody>();
+			wheel.useGravity = false;
+			wheel.angularDamping = 0f;
+			wheel.jointFriction = 0f;
+			wheel.jointType = ArticulationJointType.SphericalJoint;
+			wheel.twistLock = ArticulationDofLock.FreeMotion;
+			wheel.swingYLock = ArticulationDofLock.LockedMotion;
+			wheel.swingZLock = ArticulationDofLock.LockedMotion;
+			wheel.maxJointVelocity = 20f;
+			wheel.xDrive = new ArticulationDrive
+			{
+				stiffness = 0f,
+				damping = 100f,
+				forceLimit = 1000f,
+				targetVelocity = 360f, // 2*pi rad/s
+			};
+
+			for (var i = 0; i < 100; i++)
+			{
+				_physics.Simulate(0.01f);
+			}
+
+			Assert.That(wheel.jointPosition[0], Is.GreaterThan(4.5f),
+				"PhysX 5 continuous wheel joint positions must accumulate past +pi instead of wrapping");
+		}
+
+		[Test]
+		public void RegisteredIntegrations_IncludesPhysX5AndLogsWithoutError()
+		{
+			Assert.That(PhysX5Info.TryGetRegisteredIntegrations(out var infos), Is.True,
+				"reflection on Physics.GetIntegrationInfos must stay working across Unity updates");
+			Assert.That(infos, Is.Not.Empty);
+			Assert.That(PhysX5Info.IsPhysX5Registered, Is.True);
+			Assert.That(PhysX5Info.IsRegistered(0u), Is.False);
+
+			LogAssert.Expect(LogType.Log, new Regex(@"Physics backend:.*PhysX 5"));
+			PhysicsBackend.LogCurrent();
+		}
+	}
+
+	// End-to-end CLOiSim integration tests for split-off articulation islands (Import.Util.ShareIslandCollisionGroup
+	// and Helper.KinematicIslandFollower) running on the active PhysX 5 backend.
+	[Category("PhysicsSimulation")]
+	public class PhysX5IslandIntegrationTests
+	{
+		private static readonly MethodInfo ShareIslandMethod = typeof(SDFormat.Import.Util).GetMethod(
+			"ShareIslandCollisionGroup", BindingFlags.Static | BindingFlags.NonPublic);
+		private static readonly MethodInfo BaseAwakeMethod = typeof(SDFormat.Helper.Base).GetMethod(
+			"Awake", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+		private static readonly MethodInfo LinkAwakeMethod = typeof(SDFormat.Helper.Link).GetMethod(
+			"Awake", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+
+		private Scene _scene;
+		private PhysicsScene _physics;
+
+		[SetUp]
+		public void SetUp()
+		{
+			if (!PhysX5Info.IsActive)
+			{
+				Assert.Ignore("PhysX 5 is not the active backend.");
+			}
+			Assert.That(PhysX5Native.IsAvailable, Is.True);
+			Assert.That(ShareIslandMethod, Is.Not.Null);
+			_scene = EditorSceneManager.NewPreviewScene();
+			_physics = _scene.GetPhysicsScene();
+		}
+
+		[TearDown]
+		public void TearDown()
+		{
+			if (_scene.IsValid())
+			{
+				EditorSceneManager.ClosePreviewScene(_scene);
+			}
+		}
+
+		private GameObject Spawn(in string name, in Vector3 position)
+		{
+			var go = new GameObject(name);
+			SceneManager.MoveGameObjectToScene(go, _scene);
+			go.transform.position = position;
+			return go;
+		}
+
+		private (ArticulationBody parentBody, ArticulationBody islandBody) BuildOverlappingModelAndIsland(
+			bool parentSelfCollide, bool islandSelfCollide)
+		{
+			var worldRoot = Spawn("world", Vector3.zero);
+
+			var modelGo = new GameObject("robot_model");
+			modelGo.transform.SetParent(worldRoot.transform, false);
+			var modelHelper = modelGo.AddComponent<SDFormat.Helper.Model>();
+			BaseAwakeMethod.Invoke(modelHelper, null);
+
+			var parentLinkGo = new GameObject("arm_link");
+			parentLinkGo.transform.SetParent(modelGo.transform, false);
+			parentLinkGo.transform.position = new Vector3(0f, 5f, 0f);
+			parentLinkGo.AddComponent<BoxCollider>().size = new Vector3(0.2f, 0.2f, 0.2f);
+			var parentLinkHelper = parentLinkGo.AddComponent<SDFormat.Helper.Link>();
+			parentLinkHelper.isSelfCollide = parentSelfCollide;
+			LinkAwakeMethod.Invoke(parentLinkHelper, null);
+			var parentBody = parentLinkGo.AddComponent<ArticulationBody>();
+			parentBody.useGravity = false;
+
+			var islandGo = new GameObject("hand_island");
+			islandGo.transform.SetParent(worldRoot.transform, false);
+			islandGo.transform.position = new Vector3(0.1f, 5f, 0f);
+			islandGo.AddComponent<BoxCollider>().size = new Vector3(0.2f, 0.2f, 0.2f);
+			var islandLinkHelper = islandGo.AddComponent<SDFormat.Helper.Link>();
+			islandLinkHelper.isSelfCollide = islandSelfCollide;
+			LinkAwakeMethod.Invoke(islandLinkHelper, null);
+			var islandBody = islandGo.AddComponent<ArticulationBody>();
+			islandBody.useGravity = false;
+
+			return (parentBody, islandBody);
+		}
+
+		[Test]
+		public void ShareIslandCollisionGroup_WhenEitherSideDisablesSelfCollide_PreventsCollision(
+			[Values(false, true)] bool islandSelfCollide)
+		{
+			var (parentBody, islandBody) = BuildOverlappingModelAndIsland(
+				parentSelfCollide: !islandSelfCollide,
+				islandSelfCollide: islandSelfCollide);
+
+			ShareIslandMethod.Invoke(null, new object[] { parentBody.transform, islandBody.transform });
+
+			for (var i = 0; i < 50; i++)
+			{
+				_physics.Simulate(0.01f);
+			}
+
+			Assert.That(islandBody.transform.position.x - parentBody.transform.position.x, Is.EqualTo(0.1f).Within(1e-3f),
+				"when either side disables self-collision, ShareIslandCollisionGroup must prevent model-island collision");
+		}
+
+		[Test]
+		public void ShareIslandCollisionGroup_WhenBothSidesSelfCollide_LogsWarningAndKeepsColliding()
+		{
+			var (parentBody, islandBody) = BuildOverlappingModelAndIsland(
+				parentSelfCollide: true,
+				islandSelfCollide: true);
+
+			LogAssert.Expect(LogType.Warning, new Regex(@"both have self-colliding links"));
+			ShareIslandMethod.Invoke(null, new object[] { parentBody.transform, islandBody.transform });
+
+			for (var i = 0; i < 50; i++)
+			{
+				_physics.Simulate(0.01f);
+			}
+
+			Assert.That(islandBody.transform.position.x - parentBody.transform.position.x, Is.GreaterThan(0.19f),
+				"when both sides have self-colliding links, ShareIslandCollisionGroup must warn and leave collisions enabled");
+		}
+
+		[Test]
+		public void KinematicIslandFollower_WithSharedGroup_TracksParentAndPushesExternalBody()
+		{
+			var parentGo = Spawn("arm_link", new Vector3(0f, 5f, 0f));
+			parentGo.AddComponent<BoxCollider>().size = new Vector3(0.2f, 0.2f, 0.2f);
+			var parentBody = parentGo.AddComponent<ArticulationBody>();
+			parentBody.useGravity = false;
+			parentBody.linearDamping = 0f;
+			parentBody.angularDamping = 0f;
+			parentBody.linearVelocity = new Vector3(1f, 0f, 0f);
+
+			var islandGo = Spawn("hand_island", new Vector3(0.1f, 5f, 0f));
+			islandGo.AddComponent<BoxCollider>().size = new Vector3(0.2f, 0.2f, 0.2f);
+			var islandBody = islandGo.AddComponent<ArticulationBody>();
+			islandBody.useGravity = false;
+			islandBody.linearDamping = 0f;
+			islandBody.angularDamping = 0f;
+
+			Assert.That(PhysX5Native.ShareCollisionGroup(islandBody, parentBody), Is.EqualTo(PhysX5Native.Result.Ok));
+
+			var follower = islandGo.AddComponent<SDFormat.Helper.KinematicIslandFollower>();
+			follower.Initialize(parentGo.transform, new Vector3(0.1f, 0f, 0f), Quaternion.identity);
+
+			var externalGo = Spawn("target_box", new Vector3(0.45f, 5f, 0f));
+			externalGo.AddComponent<BoxCollider>().size = new Vector3(0.2f, 0.2f, 0.2f);
+			var externalBody = externalGo.AddComponent<ArticulationBody>();
+			externalBody.useGravity = false;
+			externalBody.linearDamping = 0f;
+			externalBody.angularDamping = 0f;
+
+			for (var i = 0; i < 45; i++)
+			{
+				follower.Follow();
+				_physics.Simulate(0.01f);
+			}
+
+			Assert.That(parentBody.transform.position.x, Is.GreaterThan(0.35f),
+				"parent link must advance unimpeded by its overlapping split-off island");
+			Assert.That(parentBody.linearVelocity.x, Is.GreaterThan(0.9f),
+				"shared collision group must prevent the overlapping island from slowing the parent");
+			Assert.That(islandBody.transform.position.x, Is.EqualTo(parentBody.transform.position.x + 0.1f).Within(0.03f),
+				"KinematicIslandFollower must keep the island aligned with the parent link");
+			Assert.That(externalBody.transform.position.x, Is.GreaterThan(0.50f),
+				"moving split-off island must still collide with and push external objects");
 		}
 	}
 
