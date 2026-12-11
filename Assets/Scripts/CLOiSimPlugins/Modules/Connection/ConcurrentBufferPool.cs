@@ -29,7 +29,7 @@ public sealed class ConcurrentBufferPool : IBufferPool
 	public ConcurrentBufferPool(in long maxPooledBytes, in int maxBufferSize)
 	{
 		_maxPooledBytes = maxPooledBytes;
-		_maxSizeLog2 = Math.Max(MinSizeLog2, CeilLog2(maxBufferSize));
+		_maxSizeLog2 = Math.Min(30, Math.Max(MinSizeLog2, CeilLog2(maxBufferSize)));
 		_buckets = new ConcurrentQueue<byte[]>[_maxSizeLog2 - MinSizeLog2 + 1];
 		for (var i = 0; i < _buckets.Length; i++)
 		{
@@ -39,6 +39,11 @@ public sealed class ConcurrentBufferPool : IBufferPool
 
 	public byte[] Take(int size)
 	{
+		if (size < 0)
+		{
+			throw new ArgumentOutOfRangeException(nameof(size));
+		}
+
 		var sizeLog2 = Math.Max(MinSizeLog2, CeilLog2(size));
 		if (sizeLog2 > _maxSizeLog2)
 		{

@@ -5,6 +5,7 @@
  */
 
 using System;
+using System.Globalization;
 using System.Text;
 using UnityEngine;
 using WebSocketSharp.Server;
@@ -26,19 +27,34 @@ public class SimulationService : IDisposable
 	private readonly object _disposeLock = new();
 	private bool _isDisposed = false;
 
+	public static int ResolveInitialPort(string envValue, int defaultPort, out string warningMessage)
+	{
+		warningMessage = null;
+		if (string.IsNullOrEmpty(envValue))
+		{
+			return defaultPort;
+		}
+
+		if (!int.TryParse(envValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedPort) ||
+			parsedPort < 1 || parsedPort > ushort.MaxValue)
+		{
+			warningMessage = $"Invalid {SERVICE_PORT_ENVIRONMENT_NAME} value '{envValue}'. Using default port {defaultPort}.";
+			return defaultPort;
+		}
+
+		return parsedPort;
+	}
+
+	private static UIController CurrentUIController => Main.Instance != null ? Main.UIController : null;
+
 	public SimulationService(in int defaultWebSocketServicePort = SimServicePaths.DefaultPort)
 	{
 		var envServicePort = CLOiSimEnv.Get(SERVICE_PORT_ENVIRONMENT_NAME);
-		if (string.IsNullOrEmpty(envServicePort))
+		_servicePort = ResolveInitialPort(envServicePort, defaultWebSocketServicePort, out var portWarning);
+		if (!string.IsNullOrEmpty(portWarning))
 		{
-			_servicePort = defaultWebSocketServicePort;
-		}
-		else if (!int.TryParse(envServicePort, out _servicePort))
-		{
-			_servicePort = defaultWebSocketServicePort;
-			var warningMessage = $"Invalid {SERVICE_PORT_ENVIRONMENT_NAME} value '{envServicePort}'. Using default port {_servicePort}.";
-			Main.UIController?.SetWarningMessage(warningMessage);
-			Debug.LogWarning(warningMessage);
+			CurrentUIController?.SetWarningMessage(portWarning);
+			Debug.LogWarning(portWarning);
 		}
 
 		var requestedPort = _servicePort;
@@ -69,7 +85,7 @@ public class SimulationService : IDisposable
 			{
 				var warningMessage = $"SimulationService port {requestedPort} is already in use. Switched to port {_servicePort}.";
 				PortSwitchMessage = warningMessage;
-				Main.UIController?.SetWarningMessage(warningMessage);
+				CurrentUIController?.SetWarningMessage(warningMessage);
 				Debug.LogWarning(warningMessage);
 			}
 
@@ -91,14 +107,17 @@ public class SimulationService : IDisposable
 		catch (System.Net.Sockets.SocketException sex)
 			when (sex.SocketErrorCode == System.Net.Sockets.SocketError.AddressAlreadyInUse)
 		{
+			DisposeServer();
 			var errMessage = $"SimulationService ports {requestedPort}-{_servicePort} are all in use. Change port via {SERVICE_PORT_ENVIRONMENT_NAME} env var.";
-			Main.UIController?.SetErrorMessage(errMessage);
-			Main.UIController?.ShowLoadingOverlay("SimulationService Failed", errMessage);
+			CurrentUIController?.SetErrorMessage(errMessage);
+			CurrentUIController?.ShowLoadingOverlay("SimulationService Failed", errMessage);
 			Debug.LogError(errMessage);
 		}
-		catch (Exception ex) {
+		catch (Exception ex)
+		{
+			DisposeServer();
 			var errMessage = "Failed to start SimulationService: " + ex.Message;
-			Main.UIController?.SetErrorMessage(errMessage);
+			CurrentUIController?.SetErrorMessage(errMessage);
 			Debug.LogError(errMessage);
 		}
 	}

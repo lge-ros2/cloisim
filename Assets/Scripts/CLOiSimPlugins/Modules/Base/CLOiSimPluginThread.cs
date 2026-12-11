@@ -47,9 +47,9 @@ public class CLOiSimPluginThread : IDisposable
 	// Signaled by RequestStop() so long idle sleeps in worker loops (see
 	// SleepUnlessStopped) wake immediately instead of holding up teardown joins.
 	private readonly ManualResetEventSlim _stopSignal = new(false);
-	// Main thread only. Set once TryJoinStep confirms every worker exited, since
-	// Dispose() runs before the join and a live worker may still be in Wait().
-	private bool _stopSignalDisposed = false;
+	// Written on the main thread once TryJoinStep confirms every worker exited;
+	// volatile so SleepUnlessStopped observes disposal without throwing.
+	private volatile bool _stopSignalDisposed = false;
 
 	public delegate void RefAction<T1, T2, T3>(in T1 arg1, in T2 arg2, ref T3 arg3);
 	public delegate void RefAction<T1, T2>(in T1 arg1, ref T2 arg3);
@@ -90,6 +90,12 @@ public class CLOiSimPluginThread : IDisposable
 
 	public void Start()
 	{
+		if (_stopSignalDisposed)
+		{
+			Debug.LogWarning("[CLOiSimPluginThread] Cannot start after thread stop signal has been disposed.");
+			return;
+		}
+
 		_runningThread = true;
 		_stopSignal.Reset();
 
@@ -120,7 +126,19 @@ public class CLOiSimPluginThread : IDisposable
 	/// </summary>
 	public bool SleepUnlessStopped(in int millisecondsTimeout)
 	{
-		return !_stopSignal.Wait(millisecondsTimeout);
+		if (!_runningThread || _stopSignalDisposed)
+		{
+			return false;
+		}
+
+		try
+		{
+			return !_stopSignal.Wait(millisecondsTimeout);
+		}
+		catch (ObjectDisposedException)
+		{
+			return false;
+		}
 	}
 
 	/// <summary>

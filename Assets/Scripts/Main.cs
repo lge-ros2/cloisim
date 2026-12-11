@@ -470,9 +470,9 @@ public class Main : MonoBehaviour
 		finally
 		{
 			_pendingModelTeardowns--;
+			LoadLog.EndCapture(ownerName);
 		}
 
-		LoadLog.EndCapture(ownerName);
 		Debug.Log($"[{nameof(Main)}] Teardown of '{ownerName}': {components.Count} plugins/devices over " +
 			$"{frames} frames, {stopwatch.ElapsedMilliseconds}ms total, worst frame {maxFrameMs:F0}ms");
 	}
@@ -1399,6 +1399,7 @@ public class Main : MonoBehaviour
 			if (Keyboard.current[Key.LeftShift].isPressed)
 			{
 				// full Reset
+				_resetTriggered = false;
 				ReloadScene();
 			}
 			else
@@ -1465,9 +1466,9 @@ public class Main : MonoBehaviour
 	}
 
 	// Tears the current world down, then reloads the scene; Start() loads the given
-	// world on the fresh scene. Models are cleaned first so articulated ones are
-	// quarantined (parked under the DontDestroyOnLoad root) instead of being
-	// destroyed by the scene unload, which crashes PhysX.
+	// world on the fresh scene. CleanAllModels() tears down plugins, devices, and ports
+	// and stages articulated models under _deferredCleanupRoot before ReloadScene()
+	// hands that root back to scene unload for memory reclamation.
 	public void RestartWithWorld(in string worldFilename)
 	{
 		if (_isResetting)
@@ -1534,8 +1535,8 @@ public class Main : MonoBehaviour
 			_deferredCleanupRoot = null;
 		}
 
+		// Keep _isResetting = true until the scene unloads next frame; the reloaded Main starts fresh.
 		SceneManager.LoadScene(SceneManager.GetActiveScene().name);
-		_isResetting = false;
 	}
 
 	public bool TriggerResetService()

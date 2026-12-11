@@ -6,6 +6,7 @@
 
 using System;
 using System.Globalization;
+using System.IO;
 
 /// <summary>
 /// CLOISIM_* environment variable names and parsing helpers.
@@ -57,9 +58,17 @@ public static class CLOiSimEnv
 		return text != null && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
 	}
 
-	/// <summary>A ':'-separated path list, or null when the variable is unset or empty.</summary>
+	/// <summary>Splits a separator-delimited path list, or returns null when unset or empty.</summary>
+	public static string[] SplitPathList(string value, char separator)
+	{
+		return string.IsNullOrEmpty(value)
+			? null
+			: value.Split(new[] { separator }, StringSplitOptions.RemoveEmptyEntries);
+	}
+
+	/// <summary>A platform path-separator-delimited path list, or null when the variable is unset or empty.</summary>
 	public static string[] GetPathList(string name)
 	{
-		return Get(name)?.Split(new[] { ':' }, StringSplitOptions.RemoveEmptyEntries);
+		return SplitPathList(Get(name), Path.PathSeparator);
 	}
 }
