@@ -7,14 +7,14 @@ map_and_mount_paths() {
   local raw="$1"
   local joined=""
   local joined_mount=""
-  local -n output_env="$2"
-  local -n output_mounts="$3"
+  # shellcheck disable=SC2034  # namerefs: assigned for the caller
+  local -n output_env="$2" output_mounts="$3"
 
   IFS=':' read -r -a arr <<< "$raw"
   for p in "${arr[@]}"; do
     [[ -z "$p" ]] && continue
-    joined=("$PREFIX_PATH$p:${joined}")
-    joined_mount=("-v $p:$PREFIX_PATH$p:ro ${joined_mount}")
+    joined="$PREFIX_PATH$p:${joined}"
+    joined_mount="-v $p:$PREFIX_PATH$p:ro ${joined_mount}"
   done
 
   output_env=${joined%:}
@@ -63,4 +63,4 @@ docker run -it --rm --init --net=host --ipc=host --gpus device=0 \
   $ENV_FILES_ARGS \
   --entrypoint xvfb-run \
   cloisim \
-  -a -s "-screen 0 1280x1024x24 -nolisten local" ./run.sh --headless -w $@
+  -a -s "-screen 0 1280x1024x24 -nolisten local" ./run.sh --headless -w "$@"

@@ -219,7 +219,8 @@ echo ""
 CollectCrashDump()
 {
   local EXIT_CODE=$1
-  local TIMESTAMP=$(date '+%Y%m%d_%H%M%S')
+  local TIMESTAMP
+  TIMESTAMP=$(date '+%Y%m%d_%H%M%S')
   local DUMP_DIR="./CrashDumps/crash_shell_${TIMESTAMP}"
 
   echo ""
@@ -240,7 +241,8 @@ CollectCrashDump()
   fi
 
   # 2. Collect core dump if available
-  local CORE_FILE=$(find . -maxdepth 1 -name 'core*' -newer ./CLOiSim.x86_64 -type f 2>/dev/null | head -1)
+  local CORE_FILE
+  CORE_FILE=$(find . -maxdepth 1 -name 'core*' -newer ./CLOiSim.x86_64 -type f 2>/dev/null | head -1)
   if [[ -n "${CORE_FILE}" ]]; then
     mv "${CORE_FILE}" "${DUMP_DIR}/"
   fi
