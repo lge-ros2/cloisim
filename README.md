@@ -8,6 +8,8 @@ It is designed for scalable robot simulation, autonomous robot development, AMR 
 
 ![multi-type-of-robots](https://github.com/lge-ros2/cloisim/assets/21001946/499fc995-0a29-454b-902f-3df77d00c7de)
 
+![CLOiSim simulating humanoid robots, a wheeled robot and a robot vacuum in an apartment scene](https://lge-ros2.github.io/assets/img/cloisim-home.jpg)
+
 ## 🚀 Overview
 
 CLOiSim was developed to address performance bottlenecks encountered when simulating multiple robots with complex sensor suites. It dynamically builds 3D environments and robot models from [SDFormat (SDF)](http://sdformat.org/) files, allowing users to configure worlds, robots, sensors, and plugins through standard simulation descriptions.
