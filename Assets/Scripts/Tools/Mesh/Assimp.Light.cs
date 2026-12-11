@@ -217,7 +217,7 @@ public static partial class MeshLoader
 		}
 
 #if UNITY_EDITOR
-		Debug.Log($"Light created: {assimpLight.Name}, Type: {assimpLight.LightType}, Color: {lightComponent.color}, Intensity: {lightComponent.intensity} gain: {gain}, Range: {lightComponent.range} (raw HDR: {colorIntensity})");
+		LoadLog.Add("MeshLoader.Light", $"{assimpLight.Name}, Type: {assimpLight.LightType}, Color: {lightComponent.color}, Intensity: {lightComponent.intensity} gain: {gain}, Range: {lightComponent.range} (raw HDR: {colorIntensity})");
 #endif
 	}
 }
