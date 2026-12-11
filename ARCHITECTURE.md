@@ -26,7 +26,7 @@ This is a **Unity 6** project. Key packages from `Packages/manifest.json`:
 | `com.unity.terrain-tools` | 5.3.4 |
 | `com.unity.nuget.newtonsoft-json` | 3.2.2 |
 | `com.lge-ros2.vhacd` | GitHub (lge-ros2/unity-vhacd, `#upm/v0.1.2`) — V-HACD 4.1 convex decomposition with a disk cache |
-| `com.lge-ros2.sdformat` | GitHub (lge-ros2/sdformat-sharp) — external SDF parser package |
+| `com.lge-ros2.sdformat` | GitHub (lge-ros2/sdformat-sharp, `#upm/16.1.0`) — external SDF parser package |
 | `com.lge-ros2.physics-backend.physx5` | GitHub (lge-ros2/unity-physics-backends, `#upm/v0.3.0`) — PhysX 5 physics backend, see section 5 |
 
 Third-party libraries in `Assets/Plugins/` (versioned in the directory name — check there directly, this drifts):
@@ -50,7 +50,7 @@ The simulator is organized into five cooperating layers, all rooted under `Asset
 **`Awake()` does:**
 - Replaces legacy `StandaloneInputModule` with `InputSystemUIInputModule`
 - Redirects `Console.Out`/`Console.Error` to Unity log via `DebugLogWriter`
-- Reads resource paths from environment variables (`CLOISIM_FILES_PATH`, `CLOISIM_MODEL_PATH`, `CLOISIM_WORLD_PATH`) — colon-separated, multiple paths supported
+- Reads resource paths from environment variables (`CLOISIM_FILES_PATH`, `CLOISIM_MODEL_PATH`, `CLOISIM_WORLD_PATH`) — platform path-separator delimited (`:` on Linux/macOS, `;` on Windows), multiple paths supported
 - Loads Assimp native library dynamically (platform-conditional paths)
 - Forces `AsyncIO.ForceDotNet.Force()` for NetMQ Windows compatibility
 - Sets `Application.targetFrameRate = 60`, enables texture streaming (`512MB` budget), reduces shadow distances
@@ -156,7 +156,7 @@ From `ProjectSettings/DynamicsManager.asset`:
 - Solver type: 1 (TGS — Temporal Gauss Seidel)
 - Enhanced determinism: enabled
 - Default contact offset: 0.001
-- Solver iterations: 10 / velocity iterations: 5
+- Solver iterations: 10 / velocity iterations: 5 (project default; `ArticulationBody` components are overridden to 30 / 15 by `SDFormat.Implement.Joint.ApplySolverIterations()`)
 - Auto sync transforms: disabled (manual `Physics.SyncTransforms()` calls)
 - Improved patch friction: enabled
 - Broadphase: default (sweep-and-prune)
@@ -237,9 +237,9 @@ Resource paths (read in player builds only; the editor uses built-in defaults):
 
 | Variable | Purpose | Notes |
 |----------|---------|-------|
-| `CLOISIM_FILES_PATH` | Media/texture resource paths | Colon-separated, multiple supported |
-| `CLOISIM_MODEL_PATH` | SDF model search paths | Colon-separated, multiple supported |
-| `CLOISIM_WORLD_PATH` | SDF world file search paths | Colon-separated, multiple supported |
+| `CLOISIM_FILES_PATH` | Media/texture resource paths | `:`-separated on Linux/macOS, `;`-separated on Windows (`Path.PathSeparator`) |
+| `CLOISIM_MODEL_PATH` | SDF model search paths | `:`-separated on Linux/macOS, `;`-separated on Windows (`Path.PathSeparator`) |
+| `CLOISIM_WORLD_PATH` | SDF world file search paths | `:`-separated on Linux/macOS, `;`-separated on Windows (`Path.PathSeparator`) |
 
 Optional settings (`Release/run.sh` / `run.bat` list them commented out):
 

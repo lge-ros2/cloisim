@@ -10,7 +10,7 @@ export CLOISIM_MODEL_PATH=/path/to/models:/other/models
 export CLOISIM_WORLD_PATH=/path/to/worlds
 ```
 
-Each of the three accepts multiple paths separated by `:`.
+Each of the three accepts multiple paths separated by `:` on Linux/macOS and `;` on Windows (`Path.PathSeparator`).
 
 ### Optional Environment Variables
 
