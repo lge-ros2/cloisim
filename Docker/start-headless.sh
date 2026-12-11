@@ -7,7 +7,6 @@ map_and_mount_paths() {
   local raw="$1"
   local joined=""
   local joined_mount=""
-  # shellcheck disable=SC2034  # namerefs: assigned for the caller
   local -n output_env="$2" output_mounts="$3"
 
   IFS=':' read -r -a arr <<< "$raw"
@@ -17,8 +16,8 @@ map_and_mount_paths() {
     joined_mount="-v $p:$PREFIX_PATH$p:ro ${joined_mount}"
   done
 
-  output_env=${joined%:}
-  output_mounts=${joined_mount}
+  # shellcheck disable=SC2034  # Both namerefs write to caller variables.
+  output_env=${joined%:} output_mounts=${joined_mount}
 }
 
 CLOISIM_RESOURCES_PATH="${CLOISIM_RESOURCES_PATH:-}"

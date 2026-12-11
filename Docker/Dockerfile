@@ -17,7 +17,7 @@ apt-get update -qq && \
 apt-get upgrade -qq -y && \
 apt-get install --no-install-recommends -qq -y \
  sudo libgomp1 libxi6 libglu1 libxcursor1 \
- xz-utils wget curl ca-certificates \
+ xz-utils curl ca-certificates \
  libasound2t64 libgl1 libvulkan1 libminizip-dev ffmpeg \
  xvfb && \
 rm -rf /var/lib/apt/lists/* && \
@@ -25,13 +25,14 @@ apt-get clean
 
 # Get version info and extract simulator and remove downloaded file
 RUN \
-export CLOISIM_VERSION=$(curl -Ls -o /dev/null -w %{url_effective} --url https://github.com/lge-ros2/cloisim/releases/latest | cut -d'/' -f8) && \
-export CLOISIM_TARGETFILE=CLOiSim-linux-${CLOISIM_VERSION} && \
-wget -q --directory-prefix /tmp "https://github.com/lge-ros2/cloisim/releases/download/${CLOISIM_VERSION}/${CLOISIM_TARGETFILE}.tar.xz" && \
-tar -xf /tmp/${CLOISIM_TARGETFILE}.tar.xz -C /tmp && \
-rm /tmp/${CLOISIM_TARGETFILE}.tar.xz && \
-mv /tmp/${CLOISIM_TARGETFILE} /opt/ && \
-ln -s /opt/${CLOISIM_TARGETFILE} /opt/CLOiSim
+CLOISIM_RELEASE_URL=$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/lge-ros2/cloisim/releases/latest) && \
+CLOISIM_VERSION=${CLOISIM_RELEASE_URL##*/} && \
+CLOISIM_TARGETFILE=CLOiSim-linux-${CLOISIM_VERSION} && \
+curl -fsSL -o "/tmp/${CLOISIM_TARGETFILE}.tar.xz" "https://github.com/lge-ros2/cloisim/releases/download/${CLOISIM_VERSION}/${CLOISIM_TARGETFILE}.tar.xz" && \
+tar -xf "/tmp/${CLOISIM_TARGETFILE}.tar.xz" -C /tmp && \
+rm "/tmp/${CLOISIM_TARGETFILE}.tar.xz" && \
+mv "/tmp/${CLOISIM_TARGETFILE}" /opt/ && \
+ln -s "/opt/${CLOISIM_TARGETFILE}" /opt/CLOiSim
 
 ENV CLOISIM_FILES_PATH=/opt/resources/media \
     CLOISIM_MODEL_PATH=/opt/resources/models \
