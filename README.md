@@ -45,6 +45,7 @@ By combining Unity's rendering and physics pipelines with ROS 2 integration thro
 | :--- | :--- | :--- | :--- |
 | `main` | **5.4.x (Latest Release)** | **Unity 6** | Active — release snapshots |
 | `develop` | 5.4.x+ (Rolling) | Unity 6 | Active — ongoing development toward the next release (PhysX 5 default, V-HACD 4.1) |
+| `release-5.4.4` | 5.4.x | Unity 6 | Stable — last release with PhysX 4 default |
 | `release-5.3.14` | 5.3.x | Unity 6 | Not recommended (URT freeze) |
 | `release-4.14.6` | 4.x.x | Unity 2022.3 LTS | Maintenance |
 | `release-3.2.0` | 3.x.x | Unity 2021 | Legacy |
