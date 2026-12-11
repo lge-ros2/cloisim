@@ -24,8 +24,7 @@ public abstract partial class Device
 
 	// CLOISIM_DEVICE_HZ_LOG=1 logs every publish-Hz and [PROF] report; otherwise
 	// only under-rate publish Hz is logged.
-	private static readonly bool s_verboseRateLog =
-		System.Environment.GetEnvironmentVariable("CLOISIM_DEVICE_HZ_LOG") == "1";
+	private static bool VerboseRateLog => CLOiSimEnv.IsSet(CLOiSimEnv.DeviceHzLog);
 
 	/// <summary>Actual measured publish Hz (updated every DEVICE_DIAG_INTERVAL_SEC).</summary>
 	public float PublishHz => _diagPublishHz;
@@ -47,7 +46,7 @@ public abstract partial class Device
 		{
 			Debug.Log(message + " (recovered)");
 		}
-		else if (s_verboseRateLog)
+		else if (VerboseRateLog)
 		{
 			Debug.Log(message);
 		}
@@ -85,7 +84,7 @@ public abstract partial class Device
 			var hz = _profFrameCount / seconds;
 			var mbPerSec = _profByteCount / seconds / oneMegabyte;
 			var mbps = _profByteCount * 8.0 / seconds / oneMegabyte;
-			if (s_verboseRateLog)
+			if (VerboseRateLog)
 				Debug.Log($"[PROF][{targetName}] {DeviceName} Hz: {hz:F2} | Bandwidth: {mbps:F2} Mbps ({mbPerSec:F2} MB/s)");
 			ResetProfiler();
 		}

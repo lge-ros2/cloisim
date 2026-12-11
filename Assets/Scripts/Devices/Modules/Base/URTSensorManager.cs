@@ -451,9 +451,9 @@ public partial class URTSensorManager : MonoBehaviour
 	private int _frameOfLastBuild = -1;
 
 	// Post-reset cooldown: EnsureBVHReady skips building until this frame is reached.
-	// Set to currentFrame + 3 on a clean reset, + 60 if WaitForGPUQuiescence timed out.
+	// Set to currentFrame + 3 on a normal reset, + 60 on GPU fault recovery.
 	// Prevents dispatching against a freshly-reset TLAS while the GPU may still be
-	// recovering from a prior dispatch error (fence timeout → corrupted Build() output
+	// recovering from a prior dispatch error (fault recovery → corrupted Build() output
 	// → "missing UAV" on first post-rebuild trace).
 	private int _postResetResumeBuildFrame = 0;
 
@@ -600,9 +600,9 @@ public partial class URTSensorManager : MonoBehaviour
 		if (inst._frameOfLastBuild == currentFrame)
 			return; // Already processed this frame
 
-		// Post-reset cooldown: GPU may still be recovering from a dispatch error
-		// (WaitForGPUQuiescence timed out). Skipping keeps AccelStruct null
-		// so sensors skip dispatch — prevents "missing UAV" on the first post-rebuild trace.
+		// Post-reset cooldown: GPU may still be recovering from a dispatch fault
+		// or prior reset. Skipping keeps AccelStruct null so sensors skip dispatch
+		// — prevents "missing UAV" on the first post-rebuild trace.
 		if (currentFrame < inst._postResetResumeBuildFrame)
 			return;
 
@@ -896,6 +896,14 @@ public partial class URTSensorManager : MonoBehaviour
 			return;
 		}
 
+		inst.EnqueueDeferredScratchFree(buffer);
+	}
+
+	private void EnqueueDeferredScratchFree(GraphicsBuffer buffer)
+	{
+		if (buffer == null)
+			return;
+
 		GraphicsFence fence = default;
 		var hasFence = false;
 		if (UseGraphicsFence)
@@ -905,7 +913,7 @@ public partial class URTSensorManager : MonoBehaviour
 			hasFence = true;
 		}
 
-		inst._deferredScratchFree.Enqueue((buffer, fence, hasFence, Time.frameCount));
+		_deferredScratchFree.Enqueue((buffer, fence, hasFence, Time.frameCount));
 	}
 
 	/// <summary>Dispose deferred scratch buffers whose GPU work has completed.</summary>
@@ -948,6 +956,14 @@ public partial class URTSensorManager : MonoBehaviour
 			return;
 		}
 
+		inst.EnqueueDeferredDispose(resource);
+	}
+
+	private void EnqueueDeferredDispose(IDisposable resource)
+	{
+		if (resource == null)
+			return;
+
 		GraphicsFence fence = default;
 		var hasFence = false;
 		if (UseGraphicsFence)
@@ -957,7 +973,7 @@ public partial class URTSensorManager : MonoBehaviour
 			hasFence = true;
 		}
 
-		inst._deferredDispose.Enqueue((resource, fence, hasFence, Time.frameCount));
+		_deferredDispose.Enqueue((resource, fence, hasFence, Time.frameCount));
 	}
 
 	/// <summary>
@@ -1017,19 +1033,20 @@ public partial class URTSensorManager : MonoBehaviour
 
 		// Consume a fault flagged by OnUnityLogMessage (render/background thread) and
 		// actually recover: rebuild the shared AccelStruct and bump the per-sensor
-		// rebuild generation, same as an explicit reset. ResetSceneInternal() has its
-		// own GPU-quiescence handling, so it is safe to call unconditionally here even
-		// if the GPU is still recovering from a TDR.
+		// rebuild generation after the extended post-TDR cooldown. Calling
+		// ResetSceneInternal(isFaultRecovery: true) defers disposal and skips blocking
+		// readback waits, so it is safe even if the GPU is still recovering from a TDR.
 		if (_pendingFaultRecovery)
 		{
 			_pendingFaultRecovery = false;
 			Debug.LogWarning("[URTSensorManager] GPU dispatch fault detected — auto-recovering by rebuilding URT resources.");
-			ResetSceneInternal();
+			ResetSceneInternal(isFaultRecovery: true);
 		}
 
 		// Log when cooldown expires so the log shows exactly when sensors resume tracing.
-		if (_postResetResumeBuildFrame > 0 && Time.frameCount == _postResetResumeBuildFrame)
+		if (_postResetResumeBuildFrame > 0 && Time.frameCount >= _postResetResumeBuildFrame)
 		{
+			_postResetResumeBuildFrame = 0;
 			Debug.Log("[URTSensorManager] Post-reset cooldown expired — BVH rebuild and sensor tracing resuming.");
 
 			// Deferred gen increment for TDR resets: do this NOW (after GPU recovery)
@@ -1162,75 +1179,29 @@ public partial class URTSensorManager : MonoBehaviour
 	{
 		if (s_instance != null)
 		{
-			s_instance.ResetSceneInternal();
+			s_instance.ResetSceneInternal(isFaultRecovery: false);
 		}
 	}
 
-	/// <summary>
-	/// Spin-wait for all in-flight GPU dispatches to complete.
-	/// Called before reset to prevent disposing resources still referenced by
-	/// in-flight work. Reset (SignalReset) can fire immediately after a
-	/// "missing UAV" GPU dispatch error while the GPU is still executing that
-	/// dispatch; disposing resources at that moment causes SIGSEGV in the driver.
-	/// Returns true if the GPU quiesced cleanly, false if the 1-second timeout fired
-	/// (GPU is in an error/recovery state).
-	/// </summary>
-	private static bool WaitForGPUQuiescence()
-	{
-		// Suppress FreezeWatchdog during the intentional spin-wait: this blocks the main
-		// thread for up to 1 second and would otherwise fire a false-positive stall warning.
-		CLOiSim.Diagnostics.FreezeWatchdog.Suppress();
-		try
-		{
-			// Probe the GPU with a bounded fence poll BEFORE AsyncGPUReadback.WaitAllRequests().
-			// WaitAllRequests() has no timeout and cannot be interrupted: on a wedged GPU
-			// (TDR / GSP-death / Xid 109) the readback whose dispatch faulted never completes,
-			// so the call — and the whole main thread — would hang forever. The fence cannot be
-			// timed out either, but we CAN decline to enter the blocking drain: if the fence does
-			// not pass within the deadline we treat the GPU as lost and skip WaitAllRequests().
-			if (UseGraphicsFence)
-			{
-				var fence = Graphics.CreateGraphicsFence(
-					GraphicsFenceType.CPUSynchronisation, SynchronisationStageFlags.AllGPUOperations);
-
-				var deadline = System.Diagnostics.Stopwatch.GetTimestamp()
-					+ System.Diagnostics.Stopwatch.Frequency; // 1-second timeout
-				while (!fence.passed)
-				{
-					if (System.Diagnostics.Stopwatch.GetTimestamp() > deadline)
-					{
-						Debug.LogWarning("[URTSensorManager] WaitForGPUQuiescence: timed out after 1s — GPU may be lost; skipping blocking readback drain and applying extended rebuild cooldown.");
-						return false;
-					}
-					System.Threading.Thread.Sleep(1);
-				}
-			}
-
-			// GPU is responsive (or graphics fences unsupported): completing readbacks is now fast.
-			AsyncGPUReadback.WaitAllRequests();
-			return true;
-		}
-		finally
-		{
-			CLOiSim.Diagnostics.FreezeWatchdog.Restore();
-		}
-	}
-
-	private void ResetSceneInternal()
+	private void ResetSceneInternal(bool isFaultRecovery = false)
 	{
 		if (_rtContext == null) return;
-		if (_rtAccelStructs[0] == null || _rtAccelStructs[1] == null) return;
+		if (!isFaultRecovery && (_rtAccelStructs[0] == null || _rtAccelStructs[1] == null)) return;
 
-		// Wait for in-flight GPU dispatches to complete before freeing resources.
-		var gpuClean = WaitForGPUQuiescence();
+		// Never create and spin-wait on a GraphicsFence inside a frame: fences are only
+		// submitted at frame end, so polling one mid-frame always hits the timeout.
+		//
+		// - Fault recovery (isFaultRecovery == true): treat the GPU as non-quiesced so
+		//   old buffers/context go through fence-gated deferred disposal and we apply the
+		//   extended post-TDR cooldown without calling WaitAllRequests().
+		// - Normal reset (isFaultRecovery == false): delegate to
+		//   Device.TryDrainReadbacksForTeardown(), which returns true immediately when no
+		//   readbacks are in flight and false without blocking (outside quit) when
+		//   readbacks are still in flight. In-flight readbacks during a normal reset are
+		//   NOT a GPU fault/TDR: defer disposal and use the normal short cooldown.
+		var gpuQuiesced = !isFaultRecovery && Device.TryDrainReadbacksForTeardown();
 
-		// Force-free GPU-referenced resources ONLY when the GPU actually quiesced.
-		// On a timeout the GPU may still be reading these buffers, so an immediate
-		// Dispose() is a use-after-free that re-faults the driver ("missing UAV" /
-		// Xid 109). When not clean, route the build scratch buffer through the
-		// fence-gated deferred path and leave the deferred queues to drain on a
-		// later clean reset (or leak harmlessly if the device never recovers).
-		if (gpuClean)
+		if (gpuQuiesced)
 		{
 			CLOiSim.Diagnostics.FreezeWatchdog.Mark("URT:DeferredFree");
 			DrainDeferredScratchFrees(force: true);
@@ -1241,35 +1212,50 @@ public partial class URTSensorManager : MonoBehaviour
 		}
 		else
 		{
-			DeferScratchFree(_rtBuildScratchBuffer);
+			EnqueueDeferredScratchFree(_rtBuildScratchBuffer);
 			_rtBuildScratchBuffer = null;
 		}
 
-		if (!gpuClean)
+		if (isFaultRecovery)
 		{
-			// GPU TDR or timeout: the RayTracingContext itself may hold invalidated
+			// GPU dispatch fault / TDR: the RayTracingContext itself may hold invalidated
 			// GPU device handles (Vulkan VkBuffer IDs, D3D12 resource pointers).
-			// Reusing the same context after TDR can produce "missing input compute
+			// Reusing the same context after a fault can produce "missing input compute
 			// buffer" on the first Build/Dispatch even after the cooldown, because
 			// the context's internal geometry-pool buffers reference old device handles.
-			// Full reconstruction from scratch gives the driver a completely clean slate.
-			Debug.LogWarning("[URTSensorManager] GPU timeout — rebuilding RayTracingContext from scratch.");
-			_rtAccelStructs[0]?.Dispose();
+			// Defer disposal in FIFO order (accel structs before owning context) so
+			// in-flight GPU work retires safely, then reconstruct from scratch.
+			Debug.LogWarning("[URTSensorManager] GPU fault recovery — rebuilding RayTracingContext from scratch.");
+			EnqueueDeferredDispose(_rtAccelStructs[0]);
 			_rtAccelStructs[0] = null;
-			_rtAccelStructs[1]?.Dispose();
+			EnqueueDeferredDispose(_rtAccelStructs[1]);
 			_rtAccelStructs[1] = null;
-			_rtContext?.Dispose();
+			EnqueueDeferredDispose(_rtContext);
 			_rtContext = null;
 			Initialize();
 		}
 		else
 		{
+			var old0 = _rtAccelStructs[0];
+			var old1 = _rtAccelStructs[1];
+			_rtAccelStructs[0] = null;
+			_rtAccelStructs[1] = null;
+
+			if (gpuQuiesced)
+			{
+				old0?.Dispose();
+				old1?.Dispose();
+			}
+			else
+			{
+				EnqueueDeferredDispose(old0);
+				EnqueueDeferredDispose(old1);
+			}
+
 			try
 			{
-				_rtAccelStructs[0].Dispose();
 				_rtAccelStructs[0] = _rtContext.CreateAccelerationStructure(
 					new AccelerationStructureOptions { buildFlags = BuildFlags.PreferFastBuild });
-				_rtAccelStructs[1].Dispose();
 				_rtAccelStructs[1] = _rtContext.CreateAccelerationStructure(
 					new AccelerationStructureOptions { buildFlags = BuildFlags.PreferFastBuild });
 			}
@@ -1314,14 +1300,15 @@ public partial class URTSensorManager : MonoBehaviour
 		// their per-sensor shader wrapper so no stale binding to the disposed
 		// accel structs remains.
 		//
-		// For a clean reset the GPU is quiescent: increment immediately so per-sensor
-		// rebuild fires at frame N+1 (safe, GPU is healthy).
+		// For a normal reset (idle or with in-flight readbacks) the GPU is healthy:
+		// increment immediately so per-sensor rebuild fires on the next render
+		// (old per-sensor buffers go through DeferDispose when needed).
 		//
-		// For a non-clean (TDR) reset: defer the increment until the cooldown expires
-		// (frame N+60). Incrementing now would trigger per-sensor rebuild at frame N+1
-		// while the GPU is still in TDR recovery, producing invalid buffer handles.
-		// Those handles cause "missing UAV ID XXXX" + Xid 109 at the first dispatch.
-		if (gpuClean)
+		// For a fault-recovery (TDR) reset: defer the increment until the cooldown
+		// expires (frame N+60). Incrementing now would trigger per-sensor rebuild at
+		// frame N+1 while the GPU is still in TDR recovery, producing invalid buffer
+		// handles that cause "missing UAV ID XXXX" + Xid 109 at the first dispatch.
+		if (!isFaultRecovery)
 		{
 			_rtAccelStructGeneration++;
 			_pendingPostTDRGenIncrement = false;
@@ -1331,16 +1318,14 @@ public partial class URTSensorManager : MonoBehaviour
 			_pendingPostTDRGenIncrement = true;
 		}
 
-		// Post-reset cooldown: when the GPU quiescence wait timed out the GPU may still be
-		// in an error-recovery state. Building the TLAS while the GPU is unhealthy produces
-		// a corrupt acceleration structure, and the very first trace against it triggers
-		// another "missing UAV" error + freeze. Hold off on building for 60 frames (~1 s)
-		// to allow the GPU driver to complete its TDR/recovery cycle.
-		// On a clean reset (fence passed) a 3-frame gap is enough to let any last-frame
-		// in-flight work retire before we submit new BVH commands.
-		_postResetResumeBuildFrame = Time.frameCount + (gpuClean ? 3 : 60);
+		// Post-reset cooldown: during fault recovery the GPU may still be completing
+		// its TDR/recovery cycle, so hold off on building for 60 frames (~1 s).
+		// On a normal reset a 3-frame gap is enough to let any in-flight work retire
+		// before submitting new BVH commands.
+		var cooldownFrames = isFaultRecovery ? 60 : 3;
+		_postResetResumeBuildFrame = Time.frameCount + cooldownFrames;
 
-		Debug.Log($"[URTSensorManager] Acceleration structures reset (clean rebuild scheduled, cooldown={_postResetResumeBuildFrame - Time.frameCount} frames, gpuClean={gpuClean})");
+		Debug.Log($"[URTSensorManager] Acceleration structures reset (clean rebuild scheduled, cooldown={cooldownFrames} frames, isFaultRecovery={isFaultRecovery}, gpuQuiesced={gpuQuiesced})");
 	}
 
 	#endregion
