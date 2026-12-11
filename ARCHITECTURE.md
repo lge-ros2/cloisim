@@ -11,7 +11,7 @@ CLOiSim is a Unity-based multi-robot simulator. It reads SDF (Simulation Descrip
 Source of truth: `ProjectSettings/ProjectVersion.txt` and `Packages/manifest.json` (re-verify these two files if this section looks stale — this project upgrades Unity versions frequently, see git log).
 
 ```
-m_EditorVersion: 6000.6.11f1
+m_EditorVersion: 6000.6.12f1
 ```
 
 This is a **Unity 6** project. Key packages from `Packages/manifest.json`:
@@ -19,7 +19,7 @@ This is a **Unity 6** project. Key packages from `Packages/manifest.json`:
 | Package | Version |
 |---------|---------|
 | `com.unity.render-pipelines.universal` | 17.6.0 |
-| `com.unity.inputsystem` | 1.20.1 |
+| `com.unity.inputsystem` | 1.20.2 |
 | `com.unity.ai.navigation` | 2.0.17 |
 | `com.unity.mathematics` | 1.4.0 |
 | `com.unity.splines` | 2.9.2 |
