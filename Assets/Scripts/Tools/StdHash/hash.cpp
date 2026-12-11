@@ -7,6 +7,7 @@
 #ifndef _NATIVE_LIB_
 #define _NATIVE_LIB_
 
+#include <cstdint>
 #include <string>
 
 #if __linux__
