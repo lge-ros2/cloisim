@@ -307,7 +307,7 @@ public static partial class MeshLoader
 			{
 				// Debug.Log(subMesh);
 				var foundSubMesh = rootNode.FindNode(subMesh);
-				if (foundSubMesh != null)
+				if (foundSubMesh != null && foundSubMesh != rootNode)
 				{
 					// Re-parenting directly under the root drops the transforms of the
 					// intermediate ancestors; fold them into the submesh node first.
@@ -317,13 +317,14 @@ public static partial class MeshLoader
 						subMeshTransform = ancestor.Transform * subMeshTransform;
 					}
 					foundSubMesh.Transform = subMeshTransform;
-				}
 
-				rootNode.Children.Clear();
-				if (foundSubMesh != null)
-				{
+					rootNode.Children.Clear();
 					// Debug.Log($"submesh({subMesh}) exist");
 					rootNode.Children.Add(foundSubMesh);
+				}
+				else if (foundSubMesh == null)
+				{
+					rootNode.Children.Clear();
 				}
 			}
 

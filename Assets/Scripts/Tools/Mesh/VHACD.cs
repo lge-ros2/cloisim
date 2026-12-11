@@ -121,7 +121,37 @@ public static class VHACD
 	public static void ClearCache()
 	{
 		_resultCache.Clear();
+		_inFlight.Clear();
 		_convexMeshes.Clear();
+	}
+
+	// Cached hull meshes can be destroyed behind the cache (e.g. Resources.UnloadUnusedAssets); evict dead entries.
+	private static bool TryGetValidCachedHulls(Mesh mesh, out List<Mesh> hulls)
+	{
+		if (mesh == null || !_resultCache.TryGetValue(mesh, out hulls))
+		{
+			hulls = null;
+			return false;
+		}
+
+		if (hulls == null || hulls.Count == 0)
+		{
+			_resultCache.Remove(mesh);
+			hulls = null;
+			return false;
+		}
+
+		for (var i = 0; i < hulls.Count; i++)
+		{
+			if (hulls[i] == null)
+			{
+				_resultCache.Remove(mesh);
+				hulls = null;
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	// Meshes already checked for convexity (main thread only).
@@ -201,149 +231,191 @@ public static class VHACD
 		public bool Decompose;
 		public bool Convex;
 		public Task<HullData[]> Task;
+		public bool OwnsInFlight;
 	}
 
 	public static IEnumerator ApplyAsync(MeshFilter[] meshFilters)
 	{
+		if (meshFilters == null || meshFilters.Length == 0)
+		{
+			yield break;
+		}
+
 		var entries = new List<Entry>(meshFilters.Length);
 
-		// Pass 1 (main thread): classify and start background decompositions.
-		foreach (var meshFilter in meshFilters)
+		try
 		{
-			var mesh = meshFilter.sharedMesh;
-			var entry = new Entry() { MeshFilter = meshFilter, Mesh = mesh };
-			entries.Add(entry);
-
-			// Skip degenerate/planar meshes that would crash VHACD voxelization
-			var size = mesh.bounds.size;
-			if (size.x < DegenerateThreshold || size.y < DegenerateThreshold || size.z < DegenerateThreshold)
+			// Pass 1 (main thread): classify and start background decompositions.
+			foreach (var meshFilter in meshFilters)
 			{
-				Debug.LogWarning($"Skip VHACD({meshFilter.name}): degenerate bounds {size}, using simple MeshCollider");
-				continue;
-			}
+				if (meshFilter == null || meshFilter.sharedMesh == null)
+				{
+					var filterName = meshFilter != null ? meshFilter.name : "null";
+					Debug.LogWarning($"Skip VHACD({filterName}): missing MeshFilter or sharedMesh");
+					continue;
+				}
 
-			if (mesh.vertexCount < NumOfLimitConvexMeshTriangles)
-			{
-				continue;
-			}
+				var mesh = meshFilter.sharedMesh;
+				var entry = new Entry() { MeshFilter = meshFilter, Mesh = mesh };
+				entries.Add(entry);
+
+				// Skip degenerate/planar meshes that would crash VHACD voxelization
+				var size = mesh.bounds.size;
+				if (size.x < DegenerateThreshold || size.y < DegenerateThreshold || size.z < DegenerateThreshold)
+				{
+					Debug.LogWarning($"Skip VHACD({meshFilter.name}): degenerate bounds {size}, using simple MeshCollider");
+					continue;
+				}
+
+				if (mesh.vertexCount < NumOfLimitConvexMeshTriangles)
+				{
+					continue;
+				}
 
 #if UNITY_EDITOR
 #if ENABLE_MERGE_COLLIDER
-			Debug.LogFormat($"Apply VHACD({meshFilter.gameObject.name}::{meshFilter.name}::{mesh.name}) -> {mesh.vertexCount}, EnableMergeCollider will be ignored.");
+				Debug.LogFormat($"Apply VHACD({meshFilter.gameObject.name}::{meshFilter.name}::{mesh.name}) -> {mesh.vertexCount}, EnableMergeCollider will be ignored.");
 #else
-			Debug.LogFormat($"Apply VHACD({meshFilter.gameObject.name}::{meshFilter.name}::{mesh.name}) -> {mesh.vertexCount}");
+				Debug.LogFormat($"Apply VHACD({meshFilter.gameObject.name}::{meshFilter.name}::{mesh.name}) -> {mesh.vertexCount}");
 #endif
 #endif
-			if (_resultCache.ContainsKey(mesh))
-			{
-				entry.Decompose = true;
-			}
-			else if (_inFlight.TryGetValue(mesh, out var running))
-			{
-				entry.Decompose = true;
-				entry.Task = running;
-			}
-			else if (_convexMeshes.TryGetValue(mesh, out var knownConvex) && knownConvex)
-			{
-				// Already convex: the mesh itself is its single hull, no decomposition needed.
-				entry.Convex = true;
-			}
-			else
-			{
-				// Mesh access is main-thread only, so read the arrays here.
-				var verts = mesh.vertices;
-				var tris = mesh.triangles;
-
-				if (!_convexMeshes.TryGetValue(mesh, out var isConvex))
+				if (TryGetValidCachedHulls(mesh, out _))
 				{
-					isConvex = IsConvex(verts, tris);
-					_convexMeshes[mesh] = isConvex;
+					entry.Decompose = true;
 				}
-
-				if (isConvex)
+				else if (_inFlight.TryGetValue(mesh, out var running))
 				{
+					entry.Decompose = true;
+					entry.Task = running;
+				}
+				else if (_convexMeshes.TryGetValue(mesh, out var knownConvex) && knownConvex)
+				{
+					// Already convex: the mesh itself is its single hull, no decomposition needed.
 					entry.Convex = true;
 				}
 				else
 				{
-					entry.Decompose = true;
-					entry.Task = StartDecompose(verts, tris, Params, GetDiskCache(), mesh.name);
-					_inFlight[mesh] = entry.Task;
+					// Mesh access is main-thread only, so read the arrays here.
+					var verts = mesh.vertices;
+					var tris = mesh.triangles;
+
+					if (!_convexMeshes.TryGetValue(mesh, out var isConvex))
+					{
+						isConvex = IsConvex(verts, tris);
+						_convexMeshes[mesh] = isConvex;
+					}
+
+					if (isConvex)
+					{
+						entry.Convex = true;
+					}
+					else
+					{
+						entry.Decompose = true;
+						entry.Task = StartDecompose(verts, tris, Params, GetDiskCache(), mesh.name);
+						entry.OwnsInFlight = true;
+						_inFlight[mesh] = entry.Task;
+					}
 				}
 			}
-		}
 
-		// Pass 2: wait for all background work, blocking within the frame budget before giving a frame back.
-		foreach (var entry in entries)
-		{
-			if (entry.Task == null)
+			// Pass 2: wait for all background work, blocking within the frame budget before giving a frame back.
+			foreach (var entry in entries)
 			{
-				continue;
-			}
-
-			while (!LoadFrameBudget.TryWait(entry.Task, "vhacd"))
-			{
-				yield return null;
-			}
-		}
-
-		// Pass 3 (main thread): build hull meshes and add colliders in the original order.
-		foreach (var entry in entries)
-		{
-			var meshFilter = entry.MeshFilter;
-			var mesh = entry.Mesh;
-
-			if (!entry.Decompose)
-			{
-				meshFilter.gameObject.AddMeshCollider(mesh, entry.Convex);
-				continue;
-			}
-
-			if (!_resultCache.TryGetValue(mesh, out var colliderMeshes))
-			{
-				var hullDataList = entry.Task.IsFaulted ? EmptyHulls : entry.Task.Result;
-
-				// Consumed: no longer in flight.
-				if (_inFlight.TryGetValue(mesh, out var registered) && registered == entry.Task)
+				if (entry.Task == null)
 				{
-					_inFlight.Remove(mesh);
-				}
-
-				if (hullDataList.Length == 0)
-				{
-					Debug.LogWarning($"VHACD({meshFilter.name}): decomposition produced no hulls, using simple MeshCollider");
-					meshFilter.gameObject.AddMeshCollider(mesh);
 					continue;
 				}
 
-				colliderMeshes = new List<Mesh>(hullDataList.Length);
-				foreach (var hullData in hullDataList)
+				while (!LoadFrameBudget.TryWait(entry.Task, "vhacd"))
 				{
-					// V-HACD can emit flat zero-volume hulls; they fail convex cooking and add nothing.
-					if (hullData.Volume <= 0 || hullData.Vertices.Length < 4)
+					yield return null;
+				}
+			}
+
+			// Pass 3 (main thread): build hull meshes and add colliders in the original order.
+			foreach (var entry in entries)
+			{
+				var meshFilter = entry.MeshFilter;
+				var mesh = entry.Mesh;
+
+				if (meshFilter == null || meshFilter.gameObject == null || mesh == null)
+				{
+					continue;
+				}
+
+				if (!entry.Decompose)
+				{
+					meshFilter.gameObject.AddMeshCollider(mesh, entry.Convex);
+					continue;
+				}
+
+				if (!TryGetValidCachedHulls(mesh, out var colliderMeshes))
+				{
+					if (entry.Task == null)
 					{
+						Debug.LogWarning($"VHACD({meshFilter.name}): cached hulls were invalidated during load, using simple MeshCollider");
+						meshFilter.gameObject.AddMeshCollider(mesh);
 						continue;
 					}
 
-					var hullMesh = new Mesh();
-					hullMesh.SetVertices(hullData.Vertices);
-					hullMesh.SetTriangles(hullData.Triangles, 0);
-					colliderMeshes.Add(hullMesh);
-				}
-				if (colliderMeshes.Count == 0)
-				{
-					Debug.LogWarning($"VHACD({meshFilter.name}): only degenerate hulls produced, using simple MeshCollider");
-					meshFilter.gameObject.AddMeshCollider(mesh);
-					continue;
-				}
-				_resultCache[mesh] = colliderMeshes;
-			}
+					var hullDataList = entry.Task.IsFaulted ? EmptyHulls : entry.Task.Result;
 
-			for (var index = 0; index < colliderMeshes.Count; index++)
+					// Consumed: no longer in flight.
+					if (_inFlight.TryGetValue(mesh, out var registered) && ReferenceEquals(registered, entry.Task))
+					{
+						_inFlight.Remove(mesh);
+					}
+
+					if (hullDataList.Length == 0)
+					{
+						Debug.LogWarning($"VHACD({meshFilter.name}): decomposition produced no hulls, using simple MeshCollider");
+						meshFilter.gameObject.AddMeshCollider(mesh);
+						continue;
+					}
+
+					colliderMeshes = new List<Mesh>(hullDataList.Length);
+					foreach (var hullData in hullDataList)
+					{
+						// V-HACD can emit flat zero-volume hulls; they fail convex cooking and add nothing.
+						if (hullData.Volume <= 0 || hullData.Vertices.Length < 4)
+						{
+							continue;
+						}
+
+						var hullMesh = new Mesh();
+						hullMesh.SetVertices(hullData.Vertices);
+						hullMesh.SetTriangles(hullData.Triangles, 0);
+						colliderMeshes.Add(hullMesh);
+					}
+					if (colliderMeshes.Count == 0)
+					{
+						Debug.LogWarning($"VHACD({meshFilter.name}): only degenerate hulls produced, using simple MeshCollider");
+						meshFilter.gameObject.AddMeshCollider(mesh);
+						continue;
+					}
+					_resultCache[mesh] = colliderMeshes;
+				}
+
+				for (var index = 0; index < colliderMeshes.Count; index++)
+				{
+					var colliderMesh = colliderMeshes[index];
+					colliderMesh.name = "VHACD_" + meshFilter.name + "_" + index;
+					meshFilter.gameObject.AddMeshCollider(colliderMesh, true);
+				}
+			}
+		}
+		finally
+		{
+			foreach (var entry in entries)
 			{
-				var colliderMesh = colliderMeshes[index];
-				colliderMesh.name = "VHACD_" + meshFilter.name + "_" + index;
-				meshFilter.gameObject.AddMeshCollider(colliderMesh, true);
+				if (entry.OwnsInFlight &&
+					!ReferenceEquals(entry.Mesh, null) &&
+					_inFlight.TryGetValue(entry.Mesh, out var registered) &&
+					ReferenceEquals(registered, entry.Task))
+				{
+					_inFlight.Remove(entry.Mesh);
+				}
 			}
 		}
 	}

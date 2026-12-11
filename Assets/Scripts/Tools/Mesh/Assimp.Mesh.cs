@@ -22,7 +22,20 @@ public static partial class MeshLoader
 	private static Dictionary<string, GameObject> MeshCache = new Dictionary<string, GameObject>();
 	private const bool MeshCacheEnabled = true;
 
-	private static bool IsMeshCached(string key) => MeshCache.ContainsKey(key);
+	// Cached GameObjects can be destroyed behind the cache (e.g. in EditMode); evict dead entries.
+	private static bool TryGetCachedMesh(string key, out GameObject cached)
+	{
+		if (MeshCache.TryGetValue(key, out cached) && cached != null)
+		{
+			return true;
+		}
+
+		MeshCache.Remove(key);
+		cached = null;
+		return false;
+	}
+
+	private static bool IsMeshCached(string key) => TryGetCachedMesh(key, out _);
 #else
 	private const bool MeshCacheEnabled = false;
 
@@ -607,7 +620,8 @@ public static partial class MeshLoader
 #if !ENABLE_MESH_CACHE
 		GameObject sceneMeshObject;
 #else
-		if (MeshCache.ContainsKey(cacheKey))
+		GameObject cachedMeshObject;
+		if (TryGetCachedMesh(cacheKey, out cachedMeshObject))
 		{
 			// Served from the cache: the prefetched parse (if any) is not needed.
 			ReleasePrefetchedScene(cacheKey);
@@ -682,7 +696,8 @@ public static partial class MeshLoader
 			{
 				UnityEngine.Object.DontDestroyOnLoad(createdMeshObject);
 			}
-			MeshCache.Add(cacheKey, createdMeshObject);
+			MeshCache[cacheKey] = createdMeshObject;
+			cachedMeshObject = createdMeshObject;
 #else
  			sceneMeshObject = createdMeshObject;
 #endif
@@ -694,12 +709,21 @@ public static partial class MeshLoader
 			yield return null;
 		}
 
+#if ENABLE_MESH_CACHE
+		if (!TryGetCachedMesh(cacheKey, out cachedMeshObject))
+		{
+			Debug.LogWarning($"Cached mesh({cacheKey}) was destroyed before instantiation for {meshPath}");
+			onCreated?.Invoke(null);
+			yield break;
+		}
+#endif
+
 		var meshObject = new GameObject("Non-Primitive Mesh");
 		meshObject.SetActive(true);
 		meshObject.tag = TagNames.Geometry;
 
 #if ENABLE_MESH_CACHE
-		var sceneMeshObject = UnityEngine.Object.Instantiate(MeshCache[cacheKey]);
+		var sceneMeshObject = UnityEngine.Object.Instantiate(cachedMeshObject);
 #endif
 		sceneMeshObject.SetActive(true);
 		sceneMeshObject.transform.SetParent(meshObject.transform, false);

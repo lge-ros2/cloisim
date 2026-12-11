@@ -23,11 +23,36 @@ public static class LoadFrameBudget
 	private const double DefaultBudgetMs = 33.0;
 	private const double MaxBlockSliceMs = 4.0;
 
-	public static readonly double BudgetMs = ReadBudgetMs();
+	public static double BudgetMs => ReadBudgetMs();
 
-	// Fallback frame-start tracking, used when Time.unscaledTime is not a valid frame start.
-	private static int _fallbackFrame = -1;
-	private static long _fallbackStartTicks;
+	// Frame-start tracking synced to frameCount so Editor pauses (which freeze Time.unscaledTime)
+	// cannot permanently diverge from realtime and exhaust the budget.
+	private static Func<int> _frameCountProvider = () => UE.Time.frameCount;
+	private static Func<long> _timestampProvider = Stopwatch.GetTimestamp;
+	private static double _ticksToMs = 1000.0 / Stopwatch.Frequency;
+	private static int _currentFrame = -1;
+	private static long _frameStartTicks;
+
+	/// <summary>Replaces frame/clock sources and resets frame tracking. Intended for tests.</summary>
+	public static void SetClockForTesting(
+		Func<int> frameCountProvider, Func<long> timestampProvider, double ticksPerMillisecond)
+	{
+		_frameCountProvider = frameCountProvider ?? (() => UE.Time.frameCount);
+		_timestampProvider = timestampProvider ?? Stopwatch.GetTimestamp;
+		_ticksToMs = ticksPerMillisecond > 0.0 ? 1.0 / ticksPerMillisecond : (1000.0 / Stopwatch.Frequency);
+		_currentFrame = -1;
+		_frameStartTicks = 0;
+	}
+
+	/// <summary>Restores default Unity/Stopwatch clock sources and resets frame tracking.</summary>
+	public static void ResetClockForTesting()
+	{
+		_frameCountProvider = () => UE.Time.frameCount;
+		_timestampProvider = Stopwatch.GetTimestamp;
+		_ticksToMs = 1000.0 / Stopwatch.Frequency;
+		_currentFrame = -1;
+		_frameStartTicks = 0;
+	}
 
 	private static double ReadBudgetMs()
 	{
@@ -41,25 +66,17 @@ public static class LoadFrameBudget
 	{
 		get
 		{
-			// Time.unscaledTimeAsDouble is the real-time timestamp at the beginning of the
-			// current frame (valid while Update/coroutines run), so the difference to
-			// realtimeSinceStartup is the time this frame has already consumed.
-			var frameStart = UE.Time.unscaledTimeAsDouble;
-			var elapsed = (UE.Time.realtimeSinceStartupAsDouble - frameStart) * 1000.0;
-			if (frameStart > 0.0 && elapsed >= 0.0)
+			var now = _timestampProvider();
+			var frame = _frameCountProvider();
+			if (frame != _currentFrame)
 			{
-				return elapsed;
+				_currentFrame = frame;
+				_frameStartTicks = now;
+				return 0.0;
 			}
 
-			// Not in a regular frame (e.g. before the first frame): measure from the first query of the frame.
-			var now = Stopwatch.GetTimestamp();
-			var frame = UE.Time.frameCount;
-			if (frame != _fallbackFrame)
-			{
-				_fallbackFrame = frame;
-				_fallbackStartTicks = now;
-			}
-			return (now - _fallbackStartTicks) * 1000.0 / Stopwatch.Frequency;
+			var elapsed = (now - _frameStartTicks) * _ticksToMs;
+			return elapsed > 0.0 ? elapsed : 0.0;
 		}
 	}
 
@@ -82,7 +99,7 @@ public static class LoadFrameBudget
 			return true;
 		}
 
-		var startTicks = Stopwatch.GetTimestamp();
+		var startTicks = _timestampProvider();
 		try
 		{
 			while (!task.IsCompleted)
@@ -101,7 +118,7 @@ public static class LoadFrameBudget
 		}
 		finally
 		{
-			AddDiag(diagTag + ".blockedMs", (Stopwatch.GetTimestamp() - startTicks) * 1000.0 / Stopwatch.Frequency);
+			AddDiag(diagTag + ".blockedMs", (_timestampProvider() - startTicks) * _ticksToMs);
 		}
 	}
 

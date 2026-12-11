@@ -516,10 +516,11 @@ public class ProceduralMesh
 		in int resolutionX = 15, in int resolutionZ = 15)
 	{
 		Mesh mesh;
-		if (normal.Equals(default(Vector3)))
+		if (normal == Vector3.zero)
 		{
 			normal = Vector3.up;
 		}
+		normal = normal.normalized;
 
 		var cacheKey = (int)Type.PLANE * 1000000 + resolutionX * 1000 + resolutionZ;
 		cacheKey = unchecked(cacheKey * 397 ^ normal.GetHashCode());

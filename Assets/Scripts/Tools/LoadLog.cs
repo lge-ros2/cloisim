@@ -41,6 +41,7 @@ public static class LoadLog
 	/// <summary>Ends one capture scope and prints the collected sections once none remain open.</summary>
 	public static void EndCapture(string scope)
 	{
+		List<(string text, UE.LogType type)> messages;
 		lock (_lock)
 		{
 			_captureDepth = System.Math.Max(0, _captureDepth - 1);
@@ -48,65 +49,56 @@ public static class LoadLog
 			{
 				return;
 			}
+
+			messages = TakeMessagesLocked(scope);
 		}
 
-		Flush(scope);
+		PrintMessages(messages);
 	}
 
 	/// <summary>Drops open capture scopes whose owner stopped without EndCapture (scene reload).</summary>
 	public static void ResetCapture()
 	{
+		List<(string text, UE.LogType type)> messages;
 		lock (_lock)
 		{
 			_captureDepth = 0;
+			messages = TakeMessagesLocked(null);
 		}
 
-		Flush(null);
+		PrintMessages(messages);
 	}
 
 	/// <summary>Collects the line while a capture scope is open; otherwise prints it immediately.</summary>
 	public static void AddOrLog(string section, string line, UE.LogType type = UE.LogType.Log)
 	{
-		bool capturing;
+		string toPrint = null;
+		var printType = type;
 		lock (_lock)
 		{
-			capturing = _captureDepth > 0;
+			if (_captureDepth > 0)
+			{
+				AddLocked(section, line, type, out toPrint, out printType);
+			}
+			else
+			{
+				toPrint = $"[{section}] {line}";
+			}
 		}
 
-		if (capturing)
+		if (toPrint != null)
 		{
-			Add(section, line, type);
-			return;
+			Print(toPrint, printType);
 		}
-
-		Print($"[{section}] {line}", type);
 	}
 
 	public static void Add(string section, string line, UE.LogType type = UE.LogType.Log)
 	{
-		string overflow = null;
-		var overflowType = UE.LogType.Log;
+		string overflow;
+		UE.LogType overflowType;
 		lock (_lock)
 		{
-			if (!_sections.TryGetValue(section, out var entry))
-			{
-				entry = new Section();
-				_sections.Add(section, entry);
-			}
-
-			entry.Text.Append("\n  ").Append(line);
-			entry.Count++;
-			if (type == UE.LogType.Warning || type == UE.LogType.Error)
-			{
-				entry.Type = type;
-			}
-
-			if (entry.Count >= MaxLinesPerSection)
-			{
-				overflow = Format(section, entry, null);
-				overflowType = entry.Type;
-				_sections.Remove(section);
-			}
+			AddLocked(section, line, type, out overflow, out overflowType);
 		}
 
 		if (overflow != null)
@@ -121,17 +113,61 @@ public static class LoadLog
 		List<(string text, UE.LogType type)> messages;
 		lock (_lock)
 		{
-			if (_sections.Count == 0)
-			{
-				return;
-			}
+			messages = TakeMessagesLocked(scope);
+		}
 
-			messages = new List<(string, UE.LogType)>(_sections.Count);
-			foreach (var item in _sections)
-			{
-				messages.Add((Format(item.Key, item.Value, scope), item.Value.Type));
-			}
-			_sections.Clear();
+		PrintMessages(messages);
+	}
+
+	private static void AddLocked(
+		string section, string line, UE.LogType type,
+		out string overflow, out UE.LogType overflowType)
+	{
+		overflow = null;
+		overflowType = UE.LogType.Log;
+
+		if (!_sections.TryGetValue(section, out var entry))
+		{
+			entry = new Section();
+			_sections.Add(section, entry);
+		}
+
+		entry.Text.Append("\n  ").Append(line);
+		entry.Count++;
+		if (Severity(type) > Severity(entry.Type))
+		{
+			entry.Type = type;
+		}
+
+		if (entry.Count >= MaxLinesPerSection)
+		{
+			overflow = Format(section, entry, null);
+			overflowType = entry.Type;
+			_sections.Remove(section);
+		}
+	}
+
+	private static List<(string text, UE.LogType type)> TakeMessagesLocked(string scope)
+	{
+		if (_sections.Count == 0)
+		{
+			return null;
+		}
+
+		var messages = new List<(string, UE.LogType)>(_sections.Count);
+		foreach (var item in _sections)
+		{
+			messages.Add((Format(item.Key, item.Value, scope), item.Value.Type));
+		}
+		_sections.Clear();
+		return messages;
+	}
+
+	private static void PrintMessages(List<(string text, UE.LogType type)> messages)
+	{
+		if (messages == null)
+		{
+			return;
 		}
 
 		foreach (var (text, type) in messages)
@@ -140,15 +176,41 @@ public static class LoadLog
 		}
 	}
 
+	private static int Severity(UE.LogType type)
+	{
+		switch (type)
+		{
+			case UE.LogType.Log:
+				return 0;
+			case UE.LogType.Warning:
+				return 1;
+			case UE.LogType.Error:
+			case UE.LogType.Assert:
+			case UE.LogType.Exception:
+				return 2;
+			default:
+				return 1;
+		}
+	}
+
 	private static void Print(string text, UE.LogType type)
 	{
-		if (type == UE.LogType.Log)
+		switch (type)
 		{
-			UE.Debug.Log(text);
-		}
-		else
-		{
-			UE.Debug.LogWarning(text);
+			case UE.LogType.Log:
+				UE.Debug.Log(text);
+				break;
+			case UE.LogType.Warning:
+				UE.Debug.LogWarning(text);
+				break;
+			case UE.LogType.Error:
+			case UE.LogType.Assert:
+			case UE.LogType.Exception:
+				UE.Debug.LogError(text);
+				break;
+			default:
+				UE.Debug.LogWarning(text);
+				break;
 		}
 	}
 
