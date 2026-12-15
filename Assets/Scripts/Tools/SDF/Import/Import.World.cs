@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 using System;
+using Lge.PhysicsBackend.PhysX5;
 using UE = UnityEngine;
 
 namespace SDFormat
@@ -175,6 +176,46 @@ namespace SDFormat
 				{
 					CreateSceneOriginVisual(sceneVisualRoot);
 				}
+			}
+
+			public static void ApplyWorldStep(World world, UE.GameObject root)
+			{
+				if (!PhysicsBackendInfo.IsActive)
+					return;
+
+				var profile = world.PhysicsDefault;
+				// The parser supplies 0.001 even when the author omitted max_step_size.
+				var seconds = 0f;
+				if (profile?.Element?.FindElement("max_step_size") != null)
+				{
+					seconds = (float)profile.MaxStepSize;
+					if (!(seconds > 0f) || float.IsInfinity(seconds))
+					{
+						UE.Debug.LogWarning($"Invalid max_step_size {profile.MaxStepSize}; using one physics step.");
+						seconds = 0f;
+					}
+				}
+
+				// The native API identifies a scene through one of its actors, even for an empty world.
+				UE.Component actor = root.GetComponentInChildren<UE.ArticulationBody>();
+				if (actor == null)
+					actor = root.GetComponentInChildren<UE.Rigidbody>();
+				if (actor == null)
+					actor = root.GetComponentInChildren<UE.Collider>();
+				UE.GameObject probe = null;
+				if (actor == null)
+				{
+					probe = new UE.GameObject("Physics scene lookup");
+					UE.SceneManagement.SceneManager.MoveGameObjectToScene(probe, root.scene);
+					actor = probe.AddComponent<UE.Rigidbody>();
+				}
+				var result = PhysX5Native.SetSceneMaxStepSize(actor, seconds);
+				if (probe != null)
+					UE.Object.Destroy(probe);
+				if (result != PhysX5Native.Result.Ok)
+					UE.Debug.LogError($"Cannot set PhysX5 max_step_size: {result}. Check native plugin and restart Unity.");
+				else if (seconds > 0)
+					UE.Debug.Log($"PhysX5 scene max_step_size: {seconds} s");
 			}
 
 			protected override object ImportWorld(in World world)

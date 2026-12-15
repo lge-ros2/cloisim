@@ -265,7 +265,9 @@ public class PhysicsBenchmark : MonoBehaviour
 			Quit(4);
 			yield break;
 		}
-		Debug.Log(LogPrefix + _robots.Count + " robot(s), " + _robots[0].joints.Count + " joints each, backend " + BackendName());
+		var first = _robots[0].root;
+		Debug.Log(LogPrefix + _robots.Count + " robot(s), " + _robots[0].joints.Count + " joints each, backend "
+			+ BackendName() + $", imported iterations {first.solverIterations}/{first.solverVelocityIterations}");
 
 		var scenarios = (Arg("-benchScenarios") ?? "stand,drop,hang_step,gain_sweep").Split(',').Select(s => s.Trim()).ToArray();
 		var dts = ParseFloats(Arg("-benchDts") ?? "0.01,0.005,0.002,0.001");

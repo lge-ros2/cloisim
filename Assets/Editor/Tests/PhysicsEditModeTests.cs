@@ -663,6 +663,54 @@ namespace CLOiSim.Tests.EditMode
 		}
 
 		[Test]
+		public void NestedModelPlugin_OnlyOverridesItsOwnArticulation()
+		{
+			var sdf = new SDFormat.Root();
+			sdf.LoadSdfString("<sdf version='1.11'><model name='robot'><link name='base'/>"
+				+ "<plugin name='physics' filename='Physx5Plugin'><solver><position_iterations>30</position_iterations>"
+				+ "<velocity_iterations>15</velocity_iterations></solver></plugin></model></sdf>");
+			var model = Spawn("robot", Vector3.zero);
+			model.AddComponent<SDFormat.Helper.Model>().isNested = true;
+			var robot = model.AddComponent<ArticulationBody>();
+			var neighbour = Spawn("other", Vector3.right).AddComponent<ArticulationBody>();
+			SDFormat.Implement.Joint.ApplySolverIterations(robot);
+			SDFormat.Implement.Joint.ApplySolverIterations(neighbour);
+			var plugin = model.AddComponent<Physx5Plugin>();
+			plugin.SetPluginParameters(sdf.StandaloneModel.Plugins[0]);
+			var start = typeof(Physx5Plugin).GetMethod("OnStart", BindingFlags.Instance | BindingFlags.NonPublic);
+			var routine = (System.Collections.IEnumerator)start.Invoke(plugin, null);
+			while (routine.MoveNext()) { }
+			Assert.That(robot.solverIterations, Is.EqualTo(30));
+			Assert.That(robot.solverVelocityIterations, Is.EqualTo(15));
+			Assert.That(neighbour.solverIterations, Is.EqualTo(Physics.defaultSolverIterations));
+			Assert.That(neighbour.solverVelocityIterations, Is.EqualTo(Physics.defaultSolverVelocityIterations));
+		}
+
+		[TestCase("", 1)]
+		[TestCase("<max_step_size>0.01</max_step_size>", 1)]
+		[TestCase("<max_step_size>0.005</max_step_size>", 2)]
+		[TestCase("<max_step_size>0.002</max_step_size>", 5)]
+		[TestCase("<max_step_size>0.001</max_step_size>", 10)]
+		[TestCase("<max_step_size>0.004</max_step_size>", 3)]
+		public void WorldStep_HoldsForceAndAppliesImpulseOnce(string element, int steps)
+		{
+			var root = new SDFormat.Root();
+			root.LoadSdfString($"<sdf version='1.11'><world name='w'><physics name='p' type='ode'>{element}</physics></world></sdf>");
+			var body = Spawn("probe", Vector3.zero).AddComponent<Rigidbody>();
+			body.useGravity = false;
+			body.linearDamping = 0;
+			Assert.That(PhysX5Native.SetSceneMaxStepSize(body, 0.001f), Is.EqualTo(PhysX5Native.Result.Ok));
+			SDFormat.Import.Loader.ApplyWorldStep(root.Worlds[0], body.gameObject);
+			body.AddForce(Vector3.right * 100, ForceMode.Force);
+			body.AddForce(Vector3.up, ForceMode.Impulse);
+			_physics.Simulate(0.01f);
+			Assert.That(body.position.x, Is.EqualTo(0.005f * (steps + 1) / steps).Within(1e-5f));
+			Assert.That(body.linearVelocity.y, Is.EqualTo(1f).Within(1e-5f));
+			_physics.Simulate(0.01f);
+			Assert.That(body.linearVelocity.x, Is.EqualTo(1f).Within(1e-5f));
+		}
+
+		[Test]
 		public void RigidbodyAndCollider_MapToBodyAndShape()
 		{
 			var box = Spawn("box", new Vector3(0, 1, 0));

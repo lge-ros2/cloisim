@@ -27,7 +27,7 @@ This is a **Unity 6** project. Key packages from `Packages/manifest.json`:
 | `com.unity.nuget.newtonsoft-json` | 3.2.2 |
 | `com.lge-ros2.vhacd` | GitHub (lge-ros2/unity-vhacd, `#upm/v0.1.2`) — V-HACD 4.1 convex decomposition with a disk cache |
 | `com.lge-ros2.sdformat` | GitHub (lge-ros2/sdformat-sharp, `#upm/16.1.0`) — external SDF parser package |
-| `com.lge-ros2.physics-backend.physx5` | GitHub (lge-ros2/unity-physics-backends, `#upm/v0.3.0`) — PhysX 5 physics backend, see section 5 |
+| `com.lge-ros2.physics-backend.physx5` | Local sibling `../unity-physics-backends`, side channel v4; build and install the native library before opening Unity. Pin a published package with v4 support before distribution. |
 
 Third-party libraries in `Assets/Plugins/` (versioned in the directory name — check there directly, this drifts):
 
@@ -127,7 +127,7 @@ Concrete plugins include `LaserPlugin`, `CameraPlugin`, `RealSensePlugin`, `Segm
 ### Layer 5: UI and visualization — `UI/`
 
 - `UIController.cs` — Unity UI Toolkit-based HUD. Manages camera view switching (perspective/orthographic), prop spawning controls, scale factor, model import UI, and status/error messages
-- `InfoDisplay.cs` — On-screen info overlay with FPS counter
+- `InfoDisplay.cs` — On-screen FPS and real-time factor (RTF). The read-only RTF field shows elapsed simulation time divided by elapsed real time over roughly one second. `1.00` is real time; `--` appears until the first sample after startup or reset.
 - `Camera/CameraControl.cs` — Abstract base for fly-cam controls (WASD + mouse). Subclasses: `PerspectiveCameraControl`, `OrthographicCameraControl`
 - `FollowingTargetList.cs` — UI for following/tracking specific models
 - `ModelImporter.cs` — Runtime model import from file browser
@@ -156,7 +156,9 @@ From `ProjectSettings/DynamicsManager.asset`:
 - Solver type: 1 (TGS — Temporal Gauss Seidel)
 - Enhanced determinism: enabled
 - Default contact offset: 0.001
-- Solver iterations: 10 / velocity iterations: 5 (project default; `ArticulationBody` components are overridden to 30 / 15 by `SDFormat.Implement.Joint.ApplySolverIterations()`)
+- Solver iterations: 10 / velocity iterations: 5 (project defaults). For PhysX 5, a model can override its articulation roots with `<plugin name="physics" filename="Physx5Plugin"><solver><position_iterations>30</position_iterations><velocity_iterations>15</velocity_iterations></solver></plugin>` as in CLOiD_B7. Each field accepts 1–255; omitted fields inherit project defaults. No ROS ports are used.
+- PhysX 5 only: the default SDF physics profile (otherwise first) can explicitly set `<max_step_size>0.005</max_step_size>` in seconds. Neither `name` nor `type` selects the backend. Missing values restore one step, not SDFormat's implicit 0.001. This subdivides only the native scene, not Unity callbacks or ROS control. At 0.01 s, 0.005 gives two 5 ms steps. A maximum of 64 substeps applies per outer tick.
+- Reproduce trial C separately: `./scripts/run-physics-benchmark.sh --backends physx5 --max-step-size 0.005 --out Logs/Benchmark/Substeps-C -- -benchDts 0.01 -benchIterations 12x3 -benchScenarios stand,stand_centered,drop`. For baseline omit `--max-step-size 0.005`, change `12x3` to `30x15` and use a separate output directory.
 - Auto sync transforms: disabled (manual `Physics.SyncTransforms()` calls)
 - Improved patch friction: enabled
 - Broadphase: default (sweep-and-prune)
@@ -250,6 +252,7 @@ Optional settings (`Release/run.sh` / `run.bat` list them commented out):
 | `CLOISIM_URT_BACKEND` | `compute` on Linux/Vulkan, otherwise `auto` | Unified Ray Tracing backend: `compute`, `hardware` or `auto`. |
 | `CLOISIM_LOAD_FRAME_BUDGET_MS` | `33` | Main-thread time per frame while loading (ms). |
 | `CLOISIM_MESH_PARSE_JOBS` | CPU cores / 2 | Mesh parse worker threads. |
+| `PHYSX_BACKEND_THREADS` | Unity request, limited by CPU availability | PhysX dispatcher workers. `0` runs on the simulation thread only. In the editor, set before Play; uncheck to restore the launch value. |
 | `CLOISIM_VHACD_JOBS` | CPU cores / 2, clamped to 2-4 | Concurrent V-HACD collision decompositions. |
 | `CLOISIM_VHACD_RESOLUTION` | `100000` | V-HACD voxel resolution. Changing it invalidates the cache. |
 | `CLOISIM_VHACD_MAX_HULLS` | `32` | Max convex hulls per mesh. Changing it invalidates the cache. |

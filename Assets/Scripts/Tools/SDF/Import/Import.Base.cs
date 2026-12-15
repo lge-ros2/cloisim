@@ -291,6 +291,8 @@ namespace SDFormat
 				yield return null;
 
 				worldObject?.SpecifyPose(_pendingIslandSplits);
+				if (worldObject is UE.GameObject root)
+					Loader.ApplyWorldStep(world, root);
 				UpdateEnvironmentIfNeeded(worldObject);
 
 				foreach (var pluginObject in _pluginObjectList)

@@ -11,6 +11,7 @@
 #   --backends physx5,physx4[,physx4ref]  backends to run (default physx5,physx4)
 #   --robots N[,N...]                     robot counts; one world (and run) per count (default 1)
 #   --model NAME                          model to include from CLOISIM_MODEL_PATH (default CLOiD_B7)
+#   --max-step-size SECONDS               set SDF physics max_step_size (default: omit)
 #   --out DIR                             output directory (default Logs/Benchmark)
 #   --set KEY=VALUE                       override m_KEY in DynamicsManager.asset for the runs (repeatable),
 #                                         e.g. --set SolverType=0 --set DefaultContactOffset=0.01
@@ -30,6 +31,7 @@ DYNAMICS_ASSET="${PROJECT_ROOT}/ProjectSettings/DynamicsManager.asset"
 BACKENDS="physx5,physx4"
 ROBOTS="1"
 MODEL="CLOiD_B7"
+MAX_STEP_SIZE=""
 OUT_DIR="${PROJECT_ROOT}/Logs/Benchmark"
 EXTRA_ARGS=()
 OVERRIDES=()
@@ -39,6 +41,13 @@ while [[ $# -gt 0 ]]; do
     --backends) BACKENDS="$2"; shift 2 ;;
     --robots) ROBOTS="$2"; shift 2 ;;
     --model) MODEL="$2"; shift 2 ;;
+    --max-step-size)
+      MAX_STEP_SIZE="$2"
+      if ! [[ "${MAX_STEP_SIZE}" =~ ^[0-9]+([.][0-9]+)?$ && "${MAX_STEP_SIZE}" =~ [1-9] ]]; then
+        echo "Expected positive decimal seconds for --max-step-size" >&2
+        exit 1
+      fi
+      shift 2 ;;
     --out) OUT_DIR="$2"; shift 2 ;;
     --set) OVERRIDES+=("$2"); shift 2 ;;
     --) shift; EXTRA_ARGS=("$@"); break ;;
@@ -80,6 +89,9 @@ write_world() {
     echo '<sdf version="1.7">'
     echo '  <world name="physics_benchmark">'
     echo '    <gravity>0 0 -9.81</gravity>'
+    if [[ -n "${MAX_STEP_SIZE}" ]]; then
+      echo "    <physics name=\"bench\" type=\"ode\"><max_step_size>${MAX_STEP_SIZE}</max_step_size></physics>"
+    fi
     echo '    <model name="ground_plane"><static>true</static><link name="link"><collision name="collision">'
     echo '      <geometry><plane><normal>0 0 1</normal><size>200 200</size></plane></geometry>'
     echo '      <surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface>'
