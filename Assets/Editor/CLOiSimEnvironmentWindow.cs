@@ -12,7 +12,7 @@ using UnityEngine;
 namespace CLOiSim.EditorTools
 {
 	/// <summary>
-	/// Editor-side overrides for the CLOISIM_* environment variables, so they can be
+	/// Editor-side overrides for CLOiSim environment variables, so they can be
 	/// changed without relaunching the editor from a shell.
 	///
 	/// Overrides are stored per project in EditorPrefs and written into this editor
@@ -53,6 +53,7 @@ namespace CLOiSim.EditorTools
 			new(CLOiSimEnv.ServicePort, null, "8080", "WebSocket service port"),
 			new(CLOiSimEnv.Quality, null, "3", "Graphics quality preset 0-4"),
 			new(CLOiSimEnv.UrtBackend, null, "compute (Linux/Vulkan) / auto", "compute, hardware or auto"),
+			new(CLOiSimEnv.PhysXBackendThreads, null, "Unity request", "PhysX workers (0 = simulation thread only)"),
 			new(CLOiSimEnv.LoadFrameBudgetMs, null, "33", "Main-thread ms per frame while loading"),
 			new(CLOiSimEnv.MeshParseJobs, null, "CPU cores / 2", "Mesh parse worker threads"),
 			new(CLOiSimEnv.VhacdJobs, null, "CPU cores / 2 (2-4)", "Concurrent V-HACD decompositions"),
@@ -62,8 +63,6 @@ namespace CLOiSim.EditorTools
 			new(CLOiSimEnv.VhacdCache, "0", "on", "Check to DISABLE the V-HACD disk cache"),
 			new(CLOiSimEnv.VhacdCacheDir, null, "~/.cache/cloisim/vhacd", "V-HACD disk cache directory"),
 		};
-
-		private const string SessionCapturedKey = "CLOiSim.Env.LaunchValuesCaptured";
 
 		// Per project, so several CLOiSim checkouts on one machine do not share overrides.
 		private static readonly string PrefsPrefix = $"CLOiSim.Env.{StableHash(Application.dataPath):X8}.";
@@ -128,18 +127,17 @@ namespace CLOiSim.EditorTools
 		// override off restores it.
 		private static void CaptureLaunchValuesOnce()
 		{
-			if (SessionState.GetBool(SessionCapturedKey, false))
-			{
-				return;
-			}
-
 			foreach (var variable in Variables)
 			{
+				// Existing entries can predate a newly added variable in the same editor session.
+				var key = LaunchHasKey(variable.Name);
+				if (SessionState.GetBool(key, false) == SessionState.GetBool(key, true))
+					continue;
+
 				var value = Environment.GetEnvironmentVariable(variable.Name);
-				SessionState.SetBool(LaunchHasKey(variable.Name), value != null);
+				SessionState.SetBool(key, value != null);
 				SessionState.SetString(LaunchValueKey(variable.Name), value ?? string.Empty);
 			}
-			SessionState.SetBool(SessionCapturedKey, true);
 		}
 
 		// string.GetHashCode() is not guaranteed stable across processes (randomized on

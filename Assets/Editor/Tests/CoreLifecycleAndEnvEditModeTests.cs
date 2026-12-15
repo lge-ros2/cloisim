@@ -19,6 +19,28 @@ namespace CLOiSim.Tests.EditMode
 {
 	public class CLOiSimEnvTests
 	{
+		[Test]
+		public void PhysXWorkerOverride_ZeroIsExplicitAndDisablingRestoresLaunchValue()
+		{
+			const string name = CLOiSimEnv.PhysXBackendThreads;
+			var enabled = EditorTools.CLOiSimEnvironmentOverrides.IsOverridden(name);
+			var previous = EditorTools.CLOiSimEnvironmentOverrides.GetOverrideValue(name);
+			try
+			{
+				EditorTools.CLOiSimEnvironmentOverrides.SetOverride(name, true, "0");
+				Assert.That(CLOiSimEnv.Get(name), Is.EqualTo("0"));
+				EditorTools.CLOiSimEnvironmentOverrides.SetOverride(name, true, "2");
+				Assert.That(CLOiSimEnv.Get(name), Is.EqualTo("2"));
+				EditorTools.CLOiSimEnvironmentOverrides.SetOverride(name, false, "2");
+				Assert.That(Environment.GetEnvironmentVariable(name),
+					Is.EqualTo(EditorTools.CLOiSimEnvironmentOverrides.GetLaunchValue(name)));
+			}
+			finally
+			{
+				EditorTools.CLOiSimEnvironmentOverrides.SetOverride(name, enabled, previous);
+			}
+		}
+
 		private const string TestEnvVar = "CLOISIM_EDITMODE_TEST_ENV_VAR";
 		private readonly List<string> _touchedVars = new();
 
