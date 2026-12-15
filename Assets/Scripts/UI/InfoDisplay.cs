@@ -7,6 +7,7 @@
 using UnityEngine;
 using UnityEngine.EventSystems;
 using System;
+using System.Globalization;
 using TMPro;
 
 [DefaultExecutionOrder(50)]
@@ -19,6 +20,9 @@ public partial class InfoDisplay : MonoBehaviour
 	private TMP_InputField _inputFieldDiff = null;
 
 	private TMP_InputField _inputFieldFPS = null;
+	private TMP_InputField _inputFieldRtf;
+	private double _rtfRealStart = -1;
+	private double _rtfSimStart;
 
 	private TMP_InputField _inputFieldHitPoint = null;
 
@@ -33,11 +37,12 @@ public partial class InfoDisplay : MonoBehaviour
 	// Last value pushed to each field — only write on change so unchanged
 	// frames queue no rebuild at all, shrinking the window for a freed-Mesh
 	// rebuild and avoiding wasted per-frame canvas work.
-	private string _lastSim, _lastReal, _lastDiff, _lastFps, _lastHit;
+	private string _lastSim, _lastReal, _lastDiff, _lastFps, _lastRtf, _lastHit;
 
 	void OnEnable()
 	{
 		_teardown = false;
+		_rtfRealStart = -1;
 	}
 
 	void OnDisable()
@@ -98,14 +103,52 @@ public partial class InfoDisplay : MonoBehaviour
 			}
 		}
 
+		TMP_Text fpsLabel = null;
+		TMP_Text hitLabel = null;
 		foreach (var tmp in GetComponentsInChildren<TMP_Text>())
 		{
 			if (tmp.name.Equals("Sim"))
 			{
 				AddClickEvent(tmp.gameObject, OnTimeLabelClicked);
-				break;
+			}
+			else if (tmp.name.Equals("FPSLabel"))
+			{
+				fpsLabel = tmp;
+			}
+			else if (tmp.name.Equals("HitPointLabel"))
+			{
+				hitLabel = tmp;
 			}
 		}
+
+		if (fpsLabel != null && _inputFieldFPS != null)
+		{
+			var label = Instantiate(fpsLabel, fpsLabel.transform.parent);
+			label.name = "RTFLabel";
+			label.raycastTarget = false;
+			label.text = "RTF";
+			_inputFieldRtf = Instantiate(_inputFieldFPS, _inputFieldFPS.transform.parent);
+			_inputFieldRtf.name = "RTF";
+			_inputFieldRtf.readOnly = true;
+			SetFieldText(_inputFieldRtf, ref _lastRtf, "--");
+
+			var field = (RectTransform)_inputFieldRtf.transform;
+			field.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 48f);
+			PlaceAfter((RectTransform)_inputFieldFPS.transform, label.rectTransform, 12f);
+			PlaceAfter(label.rectTransform, field, 2f);
+			if (hitLabel != null && _inputFieldHitPoint != null)
+			{
+				PlaceAfter(field, hitLabel.rectTransform, 12f);
+				PlaceAfter(hitLabel.rectTransform, (RectTransform)_inputFieldHitPoint.transform, 3f);
+			}
+		}
+	}
+
+	private static void PlaceAfter(RectTransform previous, RectTransform next, float gap)
+	{
+		var position = next.anchoredPosition;
+		position.x = previous.anchoredPosition.x + previous.rect.xMax + gap - next.rect.xMin;
+		next.anchoredPosition = position;
 	}
 
 	void Update()
@@ -146,6 +189,27 @@ public partial class InfoDisplay : MonoBehaviour
 		SetFieldText(_inputFieldSim, ref _lastSim, currentSimTime);
 		SetFieldText(_inputFieldReal, ref _lastReal, currentRealTime);
 		SetFieldText(_inputFieldDiff, ref _lastDiff, diffRealSimTime);
+		if (_clock != null && _inputFieldRtf != null)
+			UpdateRtf(_clock.SimTime, _clock.RealTime);
+	}
+
+	private void UpdateRtf(double sim, double real)
+	{
+		if (_rtfRealStart < 0 || real < _rtfRealStart || sim < _rtfSimStart)
+		{
+			SetFieldText(_inputFieldRtf, ref _lastRtf, "--");
+		}
+		else
+		{
+			var elapsed = real - _rtfRealStart;
+			if (elapsed < 1.0)
+				return;
+
+			var factor = (sim - _rtfSimStart) / elapsed;
+			SetFieldText(_inputFieldRtf, ref _lastRtf, factor.ToString("F2", CultureInfo.InvariantCulture));
+		}
+		_rtfRealStart = real;
+		_rtfSimStart = sim;
 	}
 
 	private void AddClickEvent(GameObject target, Action callback)
