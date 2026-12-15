@@ -626,7 +626,7 @@ public static partial class MeshLoader
 			// Served from the cache: the prefetched parse (if any) is not needed.
 			ReleasePrefetchedScene(cacheKey);
 #if UNITY_EDITOR
-			Debug.Log($"Use cached mesh({cacheKey}) for {meshPath}");
+			LoadLog.Add("MeshLoader.Cached", $"{cacheKey} for {meshPath}");
 #endif
 		}
 		else

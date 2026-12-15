@@ -21,7 +21,7 @@ namespace SDFormat
 				var meshFilters = target.GetComponentsInChildren<UE.MeshFilter>();
 				if (meshFilters.Length <= 1)
 				{
-					Debug.LogWarning("No need to optimize -> " + target.name);
+					LoadLog.Add("No need to optimize", target.name, UE.LogType.Warning);
 					return;
 				}
 
