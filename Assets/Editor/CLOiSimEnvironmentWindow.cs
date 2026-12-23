@@ -54,6 +54,7 @@ namespace CLOiSim.EditorTools
 			new(CLOiSimEnv.Quality, null, "3", "Graphics quality preset 0-4"),
 			new(CLOiSimEnv.UrtBackend, null, "compute (Linux/Vulkan) / auto", "compute, hardware or auto"),
 			new(CLOiSimEnv.PhysXBackendThreads, null, "Unity request", "PhysX workers (0 = simulation thread only)"),
+			new(CLOiSimEnv.PhysXAutoIterations, null, "1", "PhysX 5 frequency-based iterations: 1 = on, 0 = off"),
 			new(CLOiSimEnv.LoadFrameBudgetMs, null, "33", "Main-thread ms per frame while loading"),
 			new(CLOiSimEnv.MeshParseJobs, null, "CPU cores / 2", "Mesh parse worker threads"),
 			new(CLOiSimEnv.VhacdJobs, null, "CPU cores / 2 (2-4)", "Concurrent V-HACD decompositions"),

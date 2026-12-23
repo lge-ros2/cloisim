@@ -701,23 +701,101 @@ namespace CLOiSim.Tests.EditMode
 		}
 
 		[Test]
-		public void NestedModelPlugin_OnlyOverridesItsOwnArticulation()
+		public void WorldIncludePlugin_OverridesDetachedHandsDespiteNestedFlag()
+		{
+			var instance = typeof(Main).GetField("_instance", BindingFlags.NonPublic | BindingFlags.Static);
+			var previous = instance.GetValue(null);
+			var world = Spawn("World", Vector3.zero);
+			var main = Spawn("main", Vector3.zero).AddComponent<Main>();
+			typeof(Main).GetField("_worldRoot", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(main, world);
+			instance.SetValue(null, main);
+			try
+			{
+				var model = Spawn("robot", Vector3.zero);
+				model.transform.SetParent(world.transform);
+				model.AddComponent<SDFormat.Helper.Model>().isNested = true;
+				var root = model.AddComponent<ArticulationBody>();
+				var islands = Spawn("robot_DetachedIslands", Vector3.zero);
+				islands.transform.SetParent(world.transform);
+				var hand = Spawn("hand", Vector3.right);
+				hand.transform.SetParent(islands.transform);
+				var handRoot = hand.AddComponent<ArticulationBody>();
+				ApplyTestSolverPlugin(model);
+				foreach (var body in new[] { root, handRoot })
+				{
+					Assert.That(body.solverIterations, Is.EqualTo(30));
+					Assert.That(body.solverVelocityIterations, Is.EqualTo(15));
+				}
+			}
+			finally
+			{
+				instance.SetValue(null, previous);
+			}
+		}
+
+		[TestCase(null, 0.001f, 4, 2)]
+		[TestCase("0", 0.001f, 10, 5)]
+		[TestCase("1", 0f, 10, 5)]
+		[TestCase("1", 0.004f, 6, 3)]
+		[TestCase("1", 0.001f, 4, 2)]
+		[TestCase("1", 0.00001f, 2, 1)]
+		public void AutoIterations_UsesEffectiveFrequencyBeforePartialOverride(
+			string enabled, float maxStep, int position, int velocity)
+		{
+			var variable = CLOiSimEnv.PhysXAutoIterations;
+			var previous = System.Environment.GetEnvironmentVariable(variable);
+			var instance = typeof(Main).GetField("_instance", BindingFlags.NonPublic | BindingFlags.Static);
+			var previousMain = instance.GetValue(null);
+			var world = Spawn("World", Vector3.zero);
+			var main = Spawn("main", Vector3.zero).AddComponent<Main>();
+			typeof(Main).GetField("_worldRoot", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(main, world);
+			instance.SetValue(null, main);
+			try
+			{
+				System.Environment.SetEnvironmentVariable(variable, enabled);
+				var model = Spawn("robot", Vector3.zero);
+				model.transform.SetParent(world.transform);
+				model.AddComponent<SDFormat.Helper.Model>();
+				var body = model.AddComponent<ArticulationBody>();
+				SDFormat.Implement.Joint.ApplySolverIterations(body);
+				Physx5Plugin.ApplyAutoIterations(model, maxStep);
+				Assert.That(body.solverIterations, Is.EqualTo(position));
+				Assert.That(body.solverVelocityIterations, Is.EqualTo(velocity));
+				ApplyTestSolverPlugin(model, "");
+				Assert.That(body.solverIterations, Is.EqualTo(30));
+				Assert.That(body.solverVelocityIterations, Is.EqualTo(velocity));
+			}
+			finally
+			{
+				instance.SetValue(null, previousMain);
+				System.Environment.SetEnvironmentVariable(variable, previous);
+			}
+		}
+
+		private static void ApplyTestSolverPlugin(GameObject model,
+			string velocity = "<velocity_iterations>15</velocity_iterations>")
 		{
 			var sdf = new SDFormat.Root();
 			sdf.LoadSdfString("<sdf version='1.11'><model name='robot'><link name='base'/>"
 				+ "<plugin name='physics' filename='Physx5Plugin'><solver><position_iterations>30</position_iterations>"
-				+ "<velocity_iterations>15</velocity_iterations></solver></plugin></model></sdf>");
+				+ velocity + "</solver></plugin></model></sdf>");
+			var plugin = model.AddComponent<Physx5Plugin>();
+			plugin.SetPluginParameters(sdf.StandaloneModel.Plugins[0]);
+			var start = typeof(Physx5Plugin).GetMethod("OnStart", BindingFlags.Instance | BindingFlags.NonPublic);
+			var routine = (System.Collections.IEnumerator)start.Invoke(plugin, null);
+			while (routine.MoveNext()) { }
+		}
+
+		[Test]
+		public void NestedModelPlugin_OnlyOverridesItsOwnArticulation()
+		{
 			var model = Spawn("robot", Vector3.zero);
 			model.AddComponent<SDFormat.Helper.Model>().isNested = true;
 			var robot = model.AddComponent<ArticulationBody>();
 			var neighbour = Spawn("other", Vector3.right).AddComponent<ArticulationBody>();
 			SDFormat.Implement.Joint.ApplySolverIterations(robot);
 			SDFormat.Implement.Joint.ApplySolverIterations(neighbour);
-			var plugin = model.AddComponent<Physx5Plugin>();
-			plugin.SetPluginParameters(sdf.StandaloneModel.Plugins[0]);
-			var start = typeof(Physx5Plugin).GetMethod("OnStart", BindingFlags.Instance | BindingFlags.NonPublic);
-			var routine = (System.Collections.IEnumerator)start.Invoke(plugin, null);
-			while (routine.MoveNext()) { }
+			ApplyTestSolverPlugin(model);
 			Assert.That(robot.solverIterations, Is.EqualTo(30));
 			Assert.That(robot.solverVelocityIterations, Is.EqualTo(15));
 			Assert.That(neighbour.solverIterations, Is.EqualTo(Physics.defaultSolverIterations));

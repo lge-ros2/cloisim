@@ -743,7 +743,6 @@ public class Main : MonoBehaviour
 		mainCamera.allowHDR = false; // Deferred rendering doesn't benefit; saves bandwidth
 		mainCamera.allowMSAA = false; // MSAA is ignored in deferred mode
 		mainCamera.allowDynamicResolution = true;
-		mainCamera.useOcclusionCulling = true;
 		mainCamera.orthographic = false;
 
 		// Set per-layer culling distances to reduce draw calls for distant objects
@@ -1075,7 +1074,7 @@ public class Main : MonoBehaviour
 
 			_followingList?.UpdateList();
 
-			yield return WaitForAllPlugins($"model '{model.Name}'");
+			yield return WaitForAllPlugins($"model '{model.Name}'", targetObject);
 
 			loadStopwatch.Stop();
 			var message = $"Model '{model.Name}' is successfully loaded. ({loadStopwatch.ElapsedMilliseconds}ms)";
@@ -1159,7 +1158,7 @@ public class Main : MonoBehaviour
 
 			_followingList?.UpdateList();
 
-			yield return WaitForAllPlugins($"world '{_worldFilename}'");
+			yield return WaitForAllPlugins($"world '{_worldFilename}'", _worldRoot);
 
 			TrackModel();
 
@@ -1205,7 +1204,7 @@ public class Main : MonoBehaviour
 		_uiController?.UpdateLoadingOverlay(message);
 	}
 
-	private IEnumerator WaitForAllPlugins(string targetDescription)
+	private IEnumerator WaitForAllPlugins(string targetDescription, GameObject importedRoot)
 	{
 		_pluginStartTracker.AllStartedEvent -= OnAllPluginsStarted;
 		_pluginStartTracker.AllStartedEvent += OnAllPluginsStarted;
@@ -1230,6 +1229,7 @@ public class Main : MonoBehaviour
 
 			yield return null;
 		}
+		Physx5Plugin.LogSolverIterations(importedRoot);
 		_bridgeManager.PrintAllocatedHistory();
 	}
 

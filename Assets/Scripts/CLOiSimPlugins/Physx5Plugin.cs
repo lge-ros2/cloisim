@@ -5,6 +5,7 @@
  */
 
 using System.Collections;
+using System.Collections.Generic;
 using Lge.PhysicsBackend.PhysX5;
 using SDFormat;
 using SDFormat.Helper;
@@ -30,9 +31,10 @@ public sealed class Physx5Plugin : CLOiSimPlugin
 		}
 
 		var plugin = GetPluginParameters();
-		var position = ReadIterations(plugin, "solver/position_iterations", UnityEngine.Physics.defaultSolverIterations);
-		var velocity = ReadIterations(plugin, "solver/velocity_iterations", UnityEngine.Physics.defaultSolverVelocityIterations);
-		var bodies = model.isNested
+		var position = ReadIterations(plugin, "solver/position_iterations");
+		var velocity = ReadIterations(plugin, "solver/velocity_iterations");
+		// A world <include> can be marked nested even when it owns the entire robot.
+		var bodies = model.isNested && !model.gameObject.IsRootModel()
 			? DetachedIslandUtil.GetComponentsInChildrenIncludingOwnedDetachedIslands<ArticulationBody>(transform)
 			: DetachedIslandUtil.GetComponentsInChildrenIncludingDetachedIslands<ArticulationBody>(transform);
 		var applied = false;
@@ -40,21 +42,76 @@ public sealed class Physx5Plugin : CLOiSimPlugin
 		{
 			if (!body.enabled || !body.isRoot)
 				continue;
-			body.solverIterations = position;
-			body.solverVelocityIterations = velocity;
+			if (position.HasValue)
+				body.solverIterations = position.Value;
+			if (velocity.HasValue)
+				body.solverVelocityIterations = velocity.Value;
 			applied = true;
 		}
 		if (!applied)
 			Debug.LogWarning($"Physx5Plugin: no articulation root under {name}.");
 	}
 
-	private static int ReadIterations(Plugin plugin, string path, int fallback)
+	public static void ApplyAutoIterations(GameObject importedRoot, float maxStepSize)
+	{
+		if (!PhysicsBackendInfo.IsActive || CLOiSimEnv.IsSet(CLOiSimEnv.PhysXAutoIterations, "0"))
+			return;
+
+		// Match PxWorld::SimulateSubsteps: equal subdivisions, capped at 64.
+		var dt = Time.fixedDeltaTime;
+		var steps = maxStepSize > 0f ? Mathf.CeilToInt(Mathf.Min(64f, dt / maxStepSize)) : 1;
+		var hz = steps / dt;
+		var scale = Mathf.Pow(100f / hz, 0.4f);
+		int Scale(int count) => Mathf.Clamp(Mathf.RoundToInt(count * scale), 1, 255);
+		var position = Scale(UnityEngine.Physics.defaultSolverIterations);
+		var velocity = Scale(UnityEngine.Physics.defaultSolverVelocityIterations);
+		Debug.Log($"[PhysX5] auto frequency={hz:F2} Hz iterations={position}/{velocity} before model overrides");
+		foreach (var (_, body, _) in SolverRoots(importedRoot))
+		{
+			body.solverIterations = position;
+			body.solverVelocityIterations = velocity;
+		}
+	}
+
+	internal static void LogSolverIterations(GameObject importedRoot)
+	{
+		if (!PhysicsBackendInfo.IsActive)
+			return;
+
+		foreach (var (model, body, index) in SolverRoots(importedRoot))
+		{
+			Debug.Log($"[PhysX5] model={model.name} root[{index}]={body.name} " +
+				$"iterations={body.solverIterations}/{body.solverVelocityIterations}", body);
+		}
+	}
+
+	private static IEnumerable<(SDFormat.Helper.Model, ArticulationBody, int)> SolverRoots(GameObject importedRoot)
+	{
+		foreach (var model in importedRoot.GetComponentsInChildren<SDFormat.Helper.Model>())
+		{
+			if (model.gameObject != importedRoot && !model.gameObject.IsRootModel())
+				continue;
+
+			var bodies = DetachedIslandUtil.GetComponentsInChildrenIncludingDetachedIslands<ArticulationBody>(
+				model.transform);
+			var rootIndex = 0;
+			foreach (var body in bodies)
+			{
+				if (!body.enabled || !body.isRoot)
+					continue;
+
+				yield return (model, body, rootIndex++);
+			}
+		}
+	}
+
+	private static int? ReadIterations(Plugin plugin, string path)
 	{
 		if (!plugin.HasElement(path))
-			return fallback;
+			return null;
 		if (int.TryParse(plugin.GetValue<string>(path), out var count) && count >= 1 && count <= 255)
 			return count;
-		Debug.LogWarning($"Physx5Plugin: {path} must be 1..255; using {fallback}.");
-		return fallback;
+		Debug.LogWarning($"Physx5Plugin: {path} must be 1..255; retaining the imported value.");
+		return null;
 	}
 }

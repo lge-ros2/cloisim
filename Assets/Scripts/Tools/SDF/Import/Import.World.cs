@@ -178,10 +178,10 @@ namespace SDFormat
 				}
 			}
 
-			public static void ApplyWorldStep(World world, UE.GameObject root)
+			public static float ApplyWorldStep(World world, UE.GameObject root)
 			{
 				if (!PhysicsBackendInfo.IsActive)
-					return;
+					return 0f;
 
 				var profile = world.PhysicsDefault;
 				// The parser supplies 0.001 even when the author omitted max_step_size.
@@ -213,9 +213,13 @@ namespace SDFormat
 				if (probe != null)
 					UE.Object.Destroy(probe);
 				if (result != PhysX5Native.Result.Ok)
+				{
 					UE.Debug.LogError($"Cannot set PhysX5 max_step_size: {result}. Check native plugin and restart Unity.");
-				else if (seconds > 0)
+					return 0f;
+				}
+				if (seconds > 0)
 					UE.Debug.Log($"PhysX5 scene max_step_size: {seconds} s");
+				return seconds;
 			}
 
 			protected override object ImportWorld(in World world)

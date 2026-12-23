@@ -16,6 +16,7 @@ namespace SDFormat
 		public partial class Base
 		{
 			private Dictionary<Joint, object> _jointObjectList = new();
+			private float _sceneMaxStepSize;
 			private Dictionary<Plugin, object> _pluginObjectList = new();
 			private Dictionary<Gripper, object> _gripperObjectList = new();
 			private List<(UE.Transform parentLink, UE.Transform childRoot, string rootModelName)> _pendingIslandSplits = new();
@@ -292,7 +293,10 @@ namespace SDFormat
 
 				worldObject?.SpecifyPose(_pendingIslandSplits);
 				if (worldObject is UE.GameObject root)
-					Loader.ApplyWorldStep(world, root);
+				{
+					_sceneMaxStepSize = Loader.ApplyWorldStep(world, root);
+					Physx5Plugin.ApplyAutoIterations(root, _sceneMaxStepSize);
+				}
 				UpdateEnvironmentIfNeeded(worldObject);
 
 				foreach (var pluginObject in _pluginObjectList)
@@ -344,6 +348,8 @@ namespace SDFormat
 				}
 
 				modelObject?.SpecifyPose(_pendingIslandSplits);
+				if (modelObject is UE.GameObject root)
+					Physx5Plugin.ApplyAutoIterations(root, _sceneMaxStepSize);
 				UpdateEnvironmentIfNeeded(modelObject);
 
 				foreach (var pluginObject in _pluginObjectList)
