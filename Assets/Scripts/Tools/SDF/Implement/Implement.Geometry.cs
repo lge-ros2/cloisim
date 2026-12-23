@@ -134,7 +134,18 @@ namespace SDFormat
 					}
 					case GeometryType.Cylinder:
 					{
-						mesh = ProceduralMesh.CreateCylinder((float)geometry.CylinderShape.Radius, (float)geometry.CylinderShape.Length, 72);
+						var radius = (float)geometry.CylinderShape.Radius;
+						var length = (float)geometry.CylinderShape.Length;
+						if (!isVisualMesh && Lge.PhysicsBackend.PhysX5.PhysicsBackendInfo.IsActive)
+						{
+							// Cook at unit scale so the convex hull tolerance does not discard small wheel facets.
+							mesh = ProceduralMesh.CreateCylinder(1f, 1f, 96);
+							createdObject.transform.localScale = new UE.Vector3(radius, length, radius);
+						}
+						else
+						{
+							mesh = ProceduralMesh.CreateCylinder(radius, length, 72);
+						}
 						break;
 					}
 					case GeometryType.Plane:

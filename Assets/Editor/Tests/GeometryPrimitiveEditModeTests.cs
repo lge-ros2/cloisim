@@ -119,6 +119,23 @@ namespace CLOiSim.Tests.EditMode
 		}
 
 		[Test]
+		public void Cylinder_CollisionCookingPreservesWheelDimensions()
+		{
+			if (!Lge.PhysicsBackend.PhysX5.PhysicsBackendInfo.IsActive)
+				Assert.Ignore("PhysX 5 is not active.");
+
+			var collision = Track(new GameObject("wheel") { tag = TagNames.Collision });
+			var geometry = MakeGeometry(SDFormat.GeometryType.Cylinder);
+			geometry.CylinderShape = new SDFormat.Cylinder { Radius = 0.085, Length = 0.064 };
+			collision.GenerateMesh(geometry);
+			var filter = collision.GetComponentInChildren<MeshFilter>();
+			var mesh = Track(filter.sharedMesh);
+			Assert.That(mesh.bounds.extents.x, Is.EqualTo(1f).Within(Tolerance));
+			AssertVector(Vector3.Scale(mesh.bounds.size, filter.transform.lossyScale),
+				new Vector3(0.17f, 0.064f, 0.17f), Tolerance, "scaled wheel size");
+		}
+
+		[Test]
 		public void Cylinder_LengthRunsAlongSdfZ()
 		{
 			var bounds = MakeVisualMesh(MakeGeometry(SDFormat.GeometryType.Cylinder)).bounds;
