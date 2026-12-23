@@ -6,6 +6,8 @@
 #define ENABLE_MERGE_COLLIDER
 
 using System.Collections;
+using System.Globalization;
+using Lge.PhysicsBackend.PhysX5;
 using UE = UnityEngine;
 using MCCookingOptions = UnityEngine.MeshColliderCookingOptions;
 
@@ -184,6 +186,42 @@ namespace SDFormat
 			{
 				var meshFilters = targetObject.GetComponentsInChildren<UE.MeshFilter>();
 				RemoveRenderers(ref meshFilters);
+			}
+
+			public static void ApplyCompliantContact(UE.GameObject target, OdeContact contact)
+			{
+				if (!PhysicsBackendInfo.IsActive || CLOiSimEnv.IsSet(CLOiSimEnv.PhysXCompliantContact, "0"))
+					return;
+
+				// The parser supplies kp=1e12 even when the XML only specifies other ODE options.
+				var kp = contact.Element?.FindElement("kp");
+				var kd = contact.Element?.FindElement("kd");
+				if (kp == null && kd == null)
+					return;
+
+				var damping = (float)contact.Kd;
+				if (!float.TryParse(kp?.Value?.GetAsString(), NumberStyles.Float, CultureInfo.InvariantCulture,
+						out var stiffness) || !float.IsFinite(stiffness) || stiffness <= 0f ||
+					(kd != null && !float.TryParse(kd.Value?.GetAsString(), NumberStyles.Float,
+						CultureInfo.InvariantCulture, out damping)) || !float.IsFinite(damping) || damping < 0f)
+				{
+					UE.Debug.LogWarning($"[PhysX5] {target.name}: expected explicit kp > 0 and kd >= 0; retaining rigid contact.", target);
+					return;
+				}
+
+				var colliders = target.GetComponentsInChildren<UE.Collider>();
+				if (colliders.Length == 0)
+					UE.Debug.LogWarning($"[PhysX5] {target.name}: no collider for compliant contact.", target);
+				foreach (var collider in colliders)
+				{
+					var result = PhysX5Native.SetCompliantContact(collider, stiffness, damping);
+					if (result != PhysX5Native.Result.Ok)
+					{
+						UE.Debug.LogWarning($"[PhysX5] {target.name}: compliant contact failed ({result}); requires side channel v5.", collider);
+						continue;
+					}
+					UE.Debug.Log($"[PhysX5] {target.name}: compliant contact kp={stiffness} kd={damping}", collider);
+				}
 			}
 
 			public static void SetSurfaceFriction(this UE.GameObject targetObject, in Surface surface)

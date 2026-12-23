@@ -23,6 +23,7 @@ public static class CLOiSimEnv
 	public const string UrtBackend = "CLOISIM_URT_BACKEND";
 	public const string PhysXBackendThreads = "PHYSX_BACKEND_THREADS";
 	public const string PhysXAutoIterations = "CLOISIM_PHYSX_AUTO_ITERATIONS";
+	public const string PhysXCompliantContact = "CLOISIM_PHYSX_COMPLIANT_CONTACT";
 	public const string LoadFrameBudgetMs = "CLOISIM_LOAD_FRAME_BUDGET_MS";
 	public const string MeshParseJobs = "CLOISIM_MESH_PARSE_JOBS";
 	public const string VhacdJobs = "CLOISIM_VHACD_JOBS";

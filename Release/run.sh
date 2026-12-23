@@ -28,6 +28,8 @@
 # export CLOISIM_AB_DEBUG=1
 # Set 0 to disable frequency-based PhysX 5 articulation iterations.
 # export CLOISIM_PHYSX_AUTO_ITERATIONS=0
+# Set 0 to ignore explicit SDF contact stiffness and damping on PhysX 5.
+# export CLOISIM_PHYSX_COMPLIANT_CONTACT=0
 
 GenerateCompletion()
 {
@@ -212,7 +214,7 @@ for name in CLOISIM_SERVICE_PORT CLOISIM_QUALITY CLOISIM_URT_BACKEND \
             CLOISIM_LOAD_FRAME_BUDGET_MS CLOISIM_MESH_PARSE_JOBS \
             CLOISIM_VHACD_JOBS CLOISIM_VHACD_RESOLUTION CLOISIM_VHACD_MAX_HULLS \
             CLOISIM_VHACD_CACHE CLOISIM_VHACD_CACHE_DIR CLOISIM_AB_DEBUG \
-            CLOISIM_PHYSX_AUTO_ITERATIONS; do
+            CLOISIM_PHYSX_AUTO_ITERATIONS CLOISIM_PHYSX_COMPLIANT_CONTACT; do
   if [ -n "${!name}" ]; then
     echo " ${name}=${!name}"
   fi

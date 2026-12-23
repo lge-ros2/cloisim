@@ -17,6 +17,7 @@ namespace SDFormat
 		{
 			private Dictionary<Joint, object> _jointObjectList = new();
 			private float _sceneMaxStepSize;
+			private readonly List<(UE.GameObject target, OdeContact contact)> _pendingContacts = new();
 			private Dictionary<Plugin, object> _pluginObjectList = new();
 			private Dictionary<Gripper, object> _gripperObjectList = new();
 			private List<(UE.Transform parentLink, UE.Transform childRoot, string rootModelName)> _pendingIslandSplits = new();
@@ -61,7 +62,20 @@ namespace SDFormat
 					yield return ImportGeometry(item.Geom, createdObject);
 
 					yield return AfterImportCollision(item, createdObject);
+					if (createdObject is UE.GameObject target && item.SurfaceInfo?.ContactInfo?.OdeParams is OdeContact ode)
+						_pendingContacts.Add((target, ode));
 				}
+			}
+
+			// Articulation activation can recreate native shapes. Apply overrides only after SpecifyPose.
+			private void ApplyPendingContacts()
+			{
+				foreach (var (target, contact) in _pendingContacts)
+				{
+					if (target != null)
+						Implement.Collision.ApplyCompliantContact(target, contact);
+				}
+				_pendingContacts.Clear();
 			}
 
 			private void ImportSensors(IReadOnlyList<Sensor> items, in object parentObject)
@@ -256,6 +270,7 @@ namespace SDFormat
 				_pluginObjectList.Clear();
 				_gripperObjectList.Clear();
 				_pendingIslandSplits.Clear();
+				_pendingContacts.Clear();
 				Helper.DetachedIslandUtil.ClearDetachedSubtrees();
 
 				var worldObject = ImportWorld(world);
@@ -292,6 +307,7 @@ namespace SDFormat
 				yield return null;
 
 				worldObject?.SpecifyPose(_pendingIslandSplits);
+				ApplyPendingContacts();
 				if (worldObject is UE.GameObject root)
 				{
 					_sceneMaxStepSize = Loader.ApplyWorldStep(world, root);
@@ -318,6 +334,7 @@ namespace SDFormat
 				_pluginObjectList.Clear();
 				_gripperObjectList.Clear();
 				_pendingIslandSplits.Clear();
+				_pendingContacts.Clear();
 				Helper.DetachedIslandUtil.ClearDetachedSubtrees();
 
 				object modelObject = null;
@@ -348,6 +365,7 @@ namespace SDFormat
 				}
 
 				modelObject?.SpecifyPose(_pendingIslandSplits);
+				ApplyPendingContacts();
 				if (modelObject is UE.GameObject root)
 					Physx5Plugin.ApplyAutoIterations(root, _sceneMaxStepSize);
 				UpdateEnvironmentIfNeeded(modelObject);

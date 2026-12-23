@@ -27,7 +27,7 @@ This is a **Unity 6** project. Key packages from `Packages/manifest.json`:
 | `com.unity.nuget.newtonsoft-json` | 3.2.2 |
 | `com.lge-ros2.vhacd` | GitHub (lge-ros2/unity-vhacd, `#upm/v0.1.2`) — V-HACD 4.1 convex decomposition with a disk cache |
 | `com.lge-ros2.sdformat` | GitHub (lge-ros2/sdformat-sharp, `#upm/16.1.0`) — external SDF parser package |
-| `com.lge-ros2.physics-backend.physx5` | Local sibling `../unity-physics-backends`, side channel v4; build and install the native library before opening Unity. Pin a published package with v4 support before distribution. |
+| `com.lge-ros2.physics-backend.physx5` | Local sibling `../unity-physics-backends`, side channel v5; build and install the native library before opening Unity. Pin a published package with v5 support before distribution. |
 
 Third-party libraries in `Assets/Plugins/` (versioned in the directory name — check there directly, this drifts):
 
@@ -159,6 +159,7 @@ From `ProjectSettings/DynamicsManager.asset`:
 - Enhanced determinism: enabled
 - Default contact offset: 0.001
 - Solver iterations: 10 / velocity iterations: 5 (project defaults). For PhysX 5, a model can override its articulation roots with `<plugin name="physics" filename="Physx5Plugin"><solver><position_iterations>30</position_iterations><velocity_iterations>15</velocity_iterations></solver></plugin>` as in CLOiD_B7. Each field accepts 1–255; omitted fields retain the imported setting. No ROS ports are used.
+- After `SpecifyPose`, PhysX 5 maps explicit `collision/surface/contact/ode/kp` (> 0) and `kd` (>= 0, default 1) to a force spring and damper on each generated collider. The implicit SDF stiffness does not opt in. Invalid values or `kd` alone warn and leave rigid contact intact. This preserves friction but does not emulate the ODE solver or map `min_depth`. Set `CLOISIM_PHYSX_COMPLIANT_CONTACT=0` before import to disable. Built-in PhysX 4 is unaffected.
 - PhysX 5 scales articulation iterations by default at world/model import, before explicit plugin overrides. Set `CLOISIM_PHYSX_AUTO_ITERATIONS=0` to disable scaling. For each project default `D`, use `clamp(round(D * (100 / N)^0.4), 1, 255)`. `N` is the native substep count divided by Unity's fixed timestep in seconds (one step if unspecified; otherwise `ceil(fixedDeltaTime / max_step_size)` limited to 1–64). At 100/200/500/1000 Hz the defaults yield 10/5, 8/4, 5/3 and 4/2. This empirical curve is not a per-model stability guarantee. It does not react to FPS or change project settings.
 - PhysX 5 SDF collision cylinders use a 96-sided unit mesh scaled to SDF dimensions by the geometry transform. This keeps small wheel facets above the convex cooking tolerance. Visuals and the built-in backend retain their original geometry.
 - After plugin startup, world and individual model imports log `[PhysX5] model=... root[0]=... iterations=position/velocity` for each active articulation root, including detached islands. These are the values at import completion, before any benchmark overrides.

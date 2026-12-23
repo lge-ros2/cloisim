@@ -25,6 +25,7 @@ All of these have built-in defaults. `run.sh` and `run.bat` list them, commented
 | `CLOISIM_MESH_PARSE_JOBS` | CPU cores / 2 | Mesh parse worker threads. |
 | `PHYSX_BACKEND_THREADS` | Unity request, limited by CPU availability | PhysX dispatcher workers. `0` runs on the simulation thread only. Set before launching the player. |
 | `CLOISIM_PHYSX_AUTO_ITERATIONS` | `1` | PhysX 5 scales articulation iterations at import by `(100 / effective physics Hz)^0.4`. Set `0` to disable scaling. Explicit model solver fields take precedence. |
+| `CLOISIM_PHYSX_COMPLIANT_CONTACT` | `1` | PhysX 5 (side channel v5+) uses compliant contact only for collisions with explicit `surface/contact/ode/kp` (positive stiffness in N/m). Optional `kd` is nonnegative damping in N·s/m (default `1`). Set `0` before import to retain rigid contacts. |
 | `CLOISIM_VHACD_JOBS` | CPU cores / 2, clamped to 2-4 | Concurrent V-HACD collision decompositions. |
 | `CLOISIM_VHACD_RESOLUTION` | `100000` | V-HACD voxel resolution. Changing it invalidates the cache. |
 | `CLOISIM_VHACD_MAX_HULLS` | `32` | Max convex hulls per mesh. Changing it invalidates the cache. |

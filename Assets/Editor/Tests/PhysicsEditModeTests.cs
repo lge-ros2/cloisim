@@ -733,6 +733,45 @@ namespace CLOiSim.Tests.EditMode
 			}
 		}
 
+		[TestCase(null, "<kp>500</kp><kd>30</kd>", true)]
+		[TestCase("1", "<kp>500</kp>", true)]
+		[TestCase("0", "<kp>500</kp><kd>30</kd>", false)]
+		[TestCase(null, "<min_depth>0.001</min_depth>", false)]
+		[TestCase(null, "<kd>30</kd>", false)]
+		[TestCase(null, "<kp>500</kp><kd>-1</kd>", false)]
+		public void CompliantContact_OnlySoftensExplicitShape(string flag, string xml, bool soft)
+		{
+			var key = CLOiSimEnv.PhysXCompliantContact;
+			var previous = System.Environment.GetEnvironmentVariable(key);
+			try
+			{
+				System.Environment.SetEnvironmentVariable(key, flag);
+				var sdf = new SDFormat.Root();
+				sdf.LoadSdfString("<sdf version='1.12'><model name='robot'><link name='base'><collision name='wheel'>"
+					+ "<geometry><sphere><radius>0.5</radius></sphere></geometry><surface><contact><ode>"
+					+ xml + "</ode></contact></surface></collision></link></model></sdf>");
+				var ode = sdf.StandaloneModel.Links[0].Collisions[0].SurfaceInfo.ContactInfo.OdeParams;
+				var floor = Spawn("floor", Vector3.down * 0.5f).AddComponent<BoxCollider>();
+				floor.size = new Vector3(10f, 1f, 10f);
+				var wheel = Spawn("wheel", Vector3.up * 0.5f);
+				var control = Spawn("rigid", wheel.transform.position + Vector3.right * 2f);
+				wheel.AddComponent<SphereCollider>();
+				control.AddComponent<SphereCollider>();
+				var a = wheel.AddComponent<Rigidbody>();
+				var b = control.AddComponent<Rigidbody>();
+				Physics.SyncTransforms();
+				SDFormat.Implement.Collision.ApplyCompliantContact(wheel, ode);
+				for (var i = 0; i < 100; i++)
+					_physics.Simulate(0.001f);
+				Assert.That(b.position.y, Is.EqualTo(0.5f).Within(0.002f));
+				Assert.That(b.position.y - a.position.y, soft ? Is.GreaterThan(0.005f) : Is.LessThan(0.002f));
+			}
+			finally
+			{
+				System.Environment.SetEnvironmentVariable(key, previous);
+			}
+		}
+
 		[TestCase(null, 0.001f, 4, 2)]
 		[TestCase("0", 0.001f, 10, 5)]
 		[TestCase("1", 0f, 10, 5)]
