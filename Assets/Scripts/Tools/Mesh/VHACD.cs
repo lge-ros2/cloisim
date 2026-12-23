@@ -274,9 +274,9 @@ public static class VHACD
 
 #if UNITY_EDITOR
 #if ENABLE_MERGE_COLLIDER
-				LoadLog.Add("Apply VHACD", $"{meshFilter.gameObject.name}::{meshFilter.name}::{mesh.name} -> {mesh.vertexCount}, EnableMergeCollider will be ignored.");
+				LoadLog.ForModel(meshFilter, "Apply VHACD", $"{meshFilter.gameObject.name}::{meshFilter.name}::{mesh.name} -> {mesh.vertexCount}, EnableMergeCollider will be ignored.");
 #else
-				LoadLog.Add("Apply VHACD", $"{meshFilter.gameObject.name}::{meshFilter.name}::{mesh.name} -> {mesh.vertexCount}");
+				LoadLog.ForModel(meshFilter, "Apply VHACD", $"{meshFilter.gameObject.name}::{meshFilter.name}::{mesh.name} -> {mesh.vertexCount}");
 #endif
 #endif
 				if (TryGetValidCachedHulls(mesh, out _))

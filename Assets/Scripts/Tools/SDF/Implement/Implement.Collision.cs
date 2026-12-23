@@ -36,7 +36,7 @@ namespace SDFormat
 			/// Remove degenerate triangles (zero/near-zero area) from a mesh
 			/// to prevent PhysX "cleaning the mesh failed" warnings.
 			/// </summary>
-			private static UE.Mesh CleanMesh(UE.Mesh source)
+			private static UE.Mesh CleanMesh(UE.Mesh source, UE.Component owner)
 			{
 				if (source == null)
 					return source;
@@ -69,7 +69,7 @@ namespace SDFormat
 					return source; // no degenerate triangles found
 
 				var removedCount = (srcTriangles.Length - cleanIndices.Count) / 3;
-				UE.Debug.LogWarning($"CleanMesh({source.name}): removed {removedCount} degenerate triangle(s)");
+				LoadLog.ForModel(owner, "CleanMesh", $"{source.name}: removed {removedCount} degenerate triangle(s)", UE.LogType.Warning);
 
 				if (cleanIndices.Count == 0)
 				{
@@ -95,7 +95,7 @@ namespace SDFormat
 			{
 				foreach (var meshFilter in meshFilters)
 				{
-					var cleanedMesh = CleanMesh(meshFilter.sharedMesh);
+					var cleanedMesh = CleanMesh(meshFilter.sharedMesh, meshFilter);
 					if (cleanedMesh == null)
 						continue;
 
@@ -128,7 +128,7 @@ namespace SDFormat
 					UE.Object.Destroy(transformObjects[index].gameObject);
 				}
 
-				var cleanedMergedMesh = CleanMesh(mergedMesh);
+				var cleanedMergedMesh = CleanMesh(mergedMesh, targetObject.transform);
 				if (cleanedMergedMesh != null)
 				{
 					var mergedMeshCollider = targetObject.AddComponent<UE.MeshCollider>();
@@ -220,7 +220,8 @@ namespace SDFormat
 						UE.Debug.LogWarning($"[PhysX5] {target.name}: compliant contact failed ({result}); requires side channel v5.", collider);
 						continue;
 					}
-					UE.Debug.Log($"[PhysX5] {target.name}: compliant contact kp={stiffness} kd={damping}", collider);
+					LoadLog.ForModel(target.transform, "PhysX5 Compliant Contact",
+						$"{target.name}: compliant contact kp={stiffness} kd={damping}");
 				}
 			}
 

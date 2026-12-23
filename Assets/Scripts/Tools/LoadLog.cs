@@ -21,12 +21,13 @@ public static class LoadLog
 	private sealed class Section
 	{
 		public readonly StringBuilder Text = new();
+		public Dictionary<string, int> Repetitions;
 		public int Count = 0;
 		public UE.LogType Type = UE.LogType.Log;
 	}
 
 	private static readonly object _lock = new();
-	private static readonly Dictionary<string, Section> _sections = new();
+	private static readonly Dictionary<(string category, string model), Section> _sections = new();
 	// > 0 while a scope (e.g. a staggered model teardown) collects AddOrLog lines.
 	private static int _captureDepth = 0;
 
@@ -92,6 +93,37 @@ public static class LoadLog
 		}
 	}
 
+	public static void ForModel(UE.Component owner, string category, string line, UE.LogType type = UE.LogType.Log)
+	{
+		var helper = owner != null ? owner.GetComponentInParent<SDFormat.Helper.Base>(true) : null;
+		var model = helper != null ? helper.RootModel : null;
+		// Inactive objects and EditMode imports may not have run the helper's Awake yet.
+		if (model == null && owner != null)
+		{
+			for (var current = owner.transform; current != null; current = current.parent)
+			{
+				if (current.TryGetComponent<SDFormat.Helper.Model>(out var parent))
+					model = parent;
+			}
+		}
+		if (model == null)
+		{
+			AddOrLog(category, line, type);
+			return;
+		}
+
+		var modelName = model.name;
+		lock (_lock)
+		{
+			if (_captureDepth > 0)
+			{
+				AddLocked(category, line, type, out _, out _, modelName);
+				return;
+			}
+		}
+		Print($"[{category}] [model={modelName}] {line}", type);
+	}
+
 	public static void Add(string section, string line, UE.LogType type = UE.LogType.Log)
 	{
 		string overflow;
@@ -121,29 +153,39 @@ public static class LoadLog
 
 	private static void AddLocked(
 		string section, string line, UE.LogType type,
-		out string overflow, out UE.LogType overflowType)
+		out string overflow, out UE.LogType overflowType, string model = null)
 	{
 		overflow = null;
 		overflowType = UE.LogType.Log;
 
-		if (!_sections.TryGetValue(section, out var entry))
+		var key = (section, model);
+		if (!_sections.TryGetValue(key, out var entry))
 		{
 			entry = new Section();
-			_sections.Add(section, entry);
+			_sections.Add(key, entry);
 		}
 
-		entry.Text.Append("\n  ").Append(line);
+		if (model == null)
+		{
+			entry.Text.Append("\n  ").Append(line);
+		}
+		else
+		{
+			entry.Repetitions ??= new Dictionary<string, int>();
+			entry.Repetitions.TryGetValue(line, out var count);
+			entry.Repetitions[line] = count + 1;
+		}
 		entry.Count++;
 		if (Severity(type) > Severity(entry.Type))
 		{
 			entry.Type = type;
 		}
 
-		if (entry.Count >= MaxLinesPerSection)
+		if (model == null && entry.Count >= MaxLinesPerSection)
 		{
 			overflow = Format(section, entry, null);
 			overflowType = entry.Type;
-			_sections.Remove(section);
+			_sections.Remove(key);
 		}
 	}
 
@@ -157,7 +199,7 @@ public static class LoadLog
 		var messages = new List<(string, UE.LogType)>(_sections.Count);
 		foreach (var item in _sections)
 		{
-			messages.Add((Format(item.Key, item.Value, scope), item.Value.Type));
+			messages.Add((Format(item.Key.category, item.Value, scope, item.Key.model), item.Value.Type));
 		}
 		_sections.Clear();
 		return messages;
@@ -214,9 +256,19 @@ public static class LoadLog
 		}
 	}
 
-	private static string Format(string section, Section entry, string scope)
+	private static string Format(string section, Section entry, string scope, string model = null)
 	{
-		var header = string.IsNullOrEmpty(scope) ? $"[{section}] {entry.Count}" : $"[{section}] {entry.Count} for '{scope}'";
+		if (entry.Repetitions != null)
+		{
+			foreach (var (line, count) in entry.Repetitions)
+			{
+				entry.Text.Append("\n  ").Append(line);
+				if (count > 1)
+					entry.Text.Append(" (x").Append(count).Append(')');
+			}
+		}
+		var label = model == null ? $"[{section}]" : $"[{section}] [model={model}]";
+		var header = string.IsNullOrEmpty(scope) ? $"{label} {entry.Count}" : $"{label} {entry.Count} for '{scope}'";
 		return header + ":" + entry.Text;
 	}
 }

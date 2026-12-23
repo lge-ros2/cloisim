@@ -80,8 +80,8 @@ public sealed class Physx5Plugin : CLOiSimPlugin
 
 		foreach (var (model, body, index) in SolverRoots(importedRoot))
 		{
-			Debug.Log($"[PhysX5] model={model.name} root[{index}]={body.name} " +
-				$"iterations={body.solverIterations}/{body.solverVelocityIterations}", body);
+			LoadLog.ForModel(model, "PhysX5 Iterations", $"root[{index}]={body.name} " +
+				$"iterations={body.solverIterations}/{body.solverVelocityIterations}");
 		}
 	}
 

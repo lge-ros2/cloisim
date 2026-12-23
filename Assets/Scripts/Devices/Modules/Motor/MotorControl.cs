@@ -110,7 +110,8 @@ public abstract class MotorControl
 			var motor = _motorList[targetMotorLocation];
 			if (motor == null)
 			{
-				Debug.LogWarning($"There is no Wheel on {targetMotorLocation}, AttachWheel() first");
+				LoadLog.ForModel(_baseTransform, "Wheel PID",
+					$"There is no Wheel on {targetMotorLocation}, AttachWheel() first", LogType.Warning);
 				return;
 			}
 

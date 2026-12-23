@@ -51,15 +51,15 @@ namespace SDFormat
 
 					if (totalTriangles >= VeryHighPolyModelTriangleThreshold)
 					{
-						LoadLog.Add("PolyStats", summary + " severity=very-high", UE.LogType.Warning);
+						LoadLog.ForModel(modelObject.transform, "PolyStats", summary + " severity=very-high", UE.LogType.Warning);
 					}
 					else if (totalTriangles >= HighPolyModelTriangleThreshold)
 					{
-						LoadLog.Add("PolyStats", summary + " severity=high", UE.LogType.Warning);
+						LoadLog.ForModel(modelObject.transform, "PolyStats", summary + " severity=high", UE.LogType.Warning);
 					}
 					else
 					{
-						LoadLog.Add("PolyStats", summary);
+						LoadLog.ForModel(modelObject.transform, "PolyStats", summary);
 					}
 
 					var topMeshes = meshStats
@@ -73,11 +73,11 @@ namespace SDFormat
 						var meshSummary = $"  top path={meshStat.ObjectPath} mesh={meshStat.MeshName} tris={meshStat.TriangleCount} verts={meshStat.VertexCount}";
 						if (meshStat.TriangleCount >= HighPolyMeshTriangleThreshold)
 						{
-							LoadLog.Add("PolyStats", meshSummary + " severity=high-mesh", UE.LogType.Warning);
+							LoadLog.ForModel(modelObject.transform, "PolyStats", meshSummary + " severity=high-mesh", UE.LogType.Warning);
 						}
 						else
 						{
-							LoadLog.Add("PolyStats", meshSummary);
+							LoadLog.ForModel(modelObject.transform, "PolyStats", meshSummary);
 						}
 					}
 				}

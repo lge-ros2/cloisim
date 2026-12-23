@@ -231,6 +231,7 @@ namespace SDFormat
 				var loadWatch = System.Diagnostics.Stopwatch.StartNew();
 				var startFrame = UE.Time.frameCount;
 				MeshLoader.BeginPrefetch(meshes);
+				LoadLog.BeginCapture();
 				try
 				{
 					yield return LoadFrameBudget.RunInline(StartWorld(world));
@@ -238,7 +239,7 @@ namespace SDFormat
 				finally
 				{
 					MeshLoader.EndPrefetch();
-					LoadLog.Flush(world.Name);
+					LoadLog.EndCapture(world.Name);
 					UE.Debug.Log($"[LoadTime] world '{world.Name}': {loadWatch.Elapsed.TotalSeconds:F2}s over {UE.Time.frameCount - startFrame} frames | {LoadFrameBudget.TakeDiagReport()}");
 				}
 			}
@@ -252,6 +253,7 @@ namespace SDFormat
 				var loadWatch = System.Diagnostics.Stopwatch.StartNew();
 				var startFrame = UE.Time.frameCount;
 				MeshLoader.BeginPrefetch(meshes);
+				LoadLog.BeginCapture();
 				try
 				{
 					yield return LoadFrameBudget.RunInline(StartModel(model, onCreatedRoot));
@@ -259,7 +261,7 @@ namespace SDFormat
 				finally
 				{
 					MeshLoader.EndPrefetch();
-					LoadLog.Flush(model.Name);
+					LoadLog.EndCapture(model.Name);
 					UE.Debug.Log($"[LoadTime] model '{model.Name}': {loadWatch.Elapsed.TotalSeconds:F2}s over {UE.Time.frameCount - startFrame} frames | {LoadFrameBudget.TakeDiagReport()}");
 				}
 			}

@@ -43,7 +43,7 @@ public class JointControlPlugin : CLOiSimPlugin
 
 			if (_rootJointControl != null)
 			{
-				Debug.Log($"[JointControlPlugin] {gameObject.name} is nested under a model with its own " +
+				LoadLog.ForModel(this, "JointControlPlugin", $"{gameObject.name} is nested under a model with its own " +
 					$"JointControlPlugin ({modelHelper.RootModel.name}); merging joint control into it " +
 					$"instead of registering a separate joint_states/robot_description transport. _tfPrefix: {_tfPrefix}");
 
@@ -55,7 +55,7 @@ public class JointControlPlugin : CLOiSimPlugin
 			}
 			else
 			{
-				Debug.Log($"[JointControlPlugin] {gameObject.name} is Nested model, _tfPrefix: {_tfPrefix}");
+				LoadLog.ForModel(this, "JointControlPlugin", $"{gameObject.name} is Nested model, _tfPrefix: {_tfPrefix}");
 			}
 		}
 
@@ -251,10 +251,10 @@ public class JointControlPlugin : CLOiSimPlugin
 		}
 
 		if (originCount > 0)
-			Debug.Log($"[JointOrigin] {gameObject.name}: {originCount} joint origin(s) injected\n{originLog}");
+			LoadLog.ForModel(this, "JointOrigin", $"{gameObject.name}: {originCount} joint origin(s) injected\n{originLog}");
 
 		if (warningLog.Length > 0)
-			Debug.LogWarning($"[JointOrigin] {gameObject.name}: SDF2URDF origin kept\n{warningLog}");
+			LoadLog.ForModel(this, "JointOrigin", $"{gameObject.name}: SDF2URDF origin kept\n{warningLog}", LogType.Warning);
 
 		return doc.OuterXml;
 	}

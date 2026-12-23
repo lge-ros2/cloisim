@@ -35,6 +35,38 @@ namespace CLOiSim.Tests.EditMode
 		}
 
 		[Test]
+		public void ForModel_GroupsByRootAndCategoryAndCountsDuplicates()
+		{
+			var first = new GameObject("robot_0");
+			var second = new GameObject("robot_1");
+			try
+			{
+				first.AddComponent<SDFormat.Helper.Model>();
+				second.AddComponent<SDFormat.Helper.Model>();
+				var nested = new GameObject("hand");
+				nested.transform.SetParent(first.transform);
+				nested.AddComponent<SDFormat.Helper.Model>();
+				LoadLog.BeginCapture();
+				for (var i = 0; i < 201; i++)
+					LoadLog.ForModel(nested.transform, "Mesh", "cylinder");
+				LoadLog.ForModel(first.transform, "Mesh", "box", LogType.Warning);
+				LoadLog.ForModel(second.transform, "Mesh", "cylinder");
+				LoadLog.ForModel(first.transform, "Contact", "wheel");
+				LogAssert.Expect(LogType.Warning, "[Mesh] [model=robot_0] 202 for 'world':\n  cylinder (x201)\n  box");
+				LogAssert.Expect(LogType.Log, "[Mesh] [model=robot_1] 1 for 'world':\n  cylinder");
+				LogAssert.Expect(LogType.Log, "[Contact] [model=robot_0] 1 for 'world':\n  wheel");
+				LoadLog.EndCapture("world");
+				LogAssert.Expect(LogType.Log, "[Mesh] [model=robot_0] outside");
+				LoadLog.ForModel(first.transform, "Mesh", "outside");
+			}
+			finally
+			{
+				UE.Object.DestroyImmediate(first);
+				UE.Object.DestroyImmediate(second);
+			}
+		}
+
+		[Test]
 		public void Flush_ErrorLine_PrintsViaDebugLogError()
 		{
 			LoadLog.Add("ErrSec", "boom", LogType.Error);

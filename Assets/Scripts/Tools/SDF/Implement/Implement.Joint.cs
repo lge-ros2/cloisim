@@ -423,7 +423,8 @@ namespace SDFormat
 				}
 
 #if UNITY_EDITOR
-				LoadLog.Add("FindTransformByName", $"{name} (target={targetTransform.name}) -> {foundLinkObject?.name ?? "NULL"} (parent={foundLinkObject?.parent?.name ?? "NULL"})");
+				LoadLog.ForModel(targetTransform, "FindTransformByName", $"{name} (target={targetTransform.name}) -> " +
+					$"{foundLinkObject?.name ?? "NULL"} (parent={foundLinkObject?.parent?.name ?? "NULL"})");
 #endif
 				return foundLinkObject;
 			}

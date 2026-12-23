@@ -1219,17 +1219,23 @@ public class Main : MonoBehaviour
 			OnAllPluginsStarted();
 		}
 
-		var pluginStartupDeadline = Time.realtimeSinceStartup + PluginStartupTimeoutSeconds;
-		while (!_pluginAllStarted)
+		LoadLog.BeginCapture();
+		try
 		{
-			if (HasPluginStartupTimedOut(pluginStartupDeadline, targetDescription))
+			var pluginStartupDeadline = Time.realtimeSinceStartup + PluginStartupTimeoutSeconds;
+			while (!_pluginAllStarted)
 			{
-				yield break;
-			}
+				if (HasPluginStartupTimedOut(pluginStartupDeadline, targetDescription))
+					yield break;
 
-			yield return null;
+				yield return null;
+			}
+			Physx5Plugin.LogSolverIterations(importedRoot);
 		}
-		Physx5Plugin.LogSolverIterations(importedRoot);
+		finally
+		{
+			LoadLog.EndCapture(null);
+		}
 		_bridgeManager.PrintAllocatedHistory();
 	}
 

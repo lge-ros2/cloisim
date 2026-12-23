@@ -93,8 +93,10 @@ namespace SDFormat
 						{
 							if (!hasSensor)
 							{
-								Debug.LogWarning($"[ImportJoint] Dropping ArticulationBody on fixed-joint leaf link '{linkObjectChild.name}' " +
-									$"(mass={childArticulationBodyToDrop.mass:F3}) to stay under the articulation-island node limit; its mass is not folded into the parent.");
+								LoadLog.ForModel(targetObject.transform, "ImportJoint",
+									$"Dropping ArticulationBody on fixed-joint leaf link '{linkObjectChild.name}' " +
+									$"(mass={childArticulationBodyToDrop.mass:F3}) to stay under the articulation-island node limit; " +
+									"its mass is not folded into the parent.", UE.LogType.Warning);
 							}
 							UE.Object.DestroyImmediate(childArticulationBodyToDrop);
 						}
@@ -127,10 +129,11 @@ namespace SDFormat
 						}
 						else
 						{
-							Debug.LogWarning($"[ImportJoint] Splitting fixed-joint subtree at '{linkObjectChild.name}' " +
+							LoadLog.ForModel(targetObject.transform, "ImportJoint",
+								$"Splitting fixed-joint subtree at '{linkObjectChild.name}' " +
 								$"({subtreeArticulationCount} ArticulationBody nodes) into its own island to stay under the " +
 								"64-node articulation-island limit; it will kinematically follow its parent link instead of " +
-								"being physically coupled to it.");
+								"being physically coupled to it.", UE.LogType.Warning);
 
 							// Do NOT touch the ArticulationBody or Transform parenting here.
 							// SpecifyPose() performs the actual island split (reparenting under
