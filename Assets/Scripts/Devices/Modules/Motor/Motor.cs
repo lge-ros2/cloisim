@@ -46,7 +46,8 @@ public class Motor : Articulation
 		{
 			_pidControl.Reset();
 		}
-		_prevJointPosition = 0;
+		_prevJointPosition = float.NaN;
+		_currentMotorVelocity = 0;
 	}
 
 	public void SetPID(

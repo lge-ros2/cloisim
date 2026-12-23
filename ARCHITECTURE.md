@@ -110,6 +110,8 @@ These are two distinct but tightly coupled subsystems:
 
 Concrete devices: `Lidar` (+ `Lidar.Livox`, `Lidar.Visualize`), `Camera`, `DepthCamera`, `MultiCamera`, `SegmentationCamera`, `LogicalCamera`, `GPS`, `IMU`, `Sonar`, `Contact`, `Clock`, `JointCommand`, `JointState`, `MicomCommand`, `MicomSensor`.
 
+Micom differential drives sample each attached wheel once before PID correction and reuse the front pair for odometry. The first sample after reset establishes the encoder baseline. Wheel PID gains come from the model's `wheel/PID` settings, not the PhysX substep frequency.
+
 **Plugins** (`CLOiSimPlugins/`) are the transport/control bridge layer. `CLOiSimPlugin` (base in `CLOiSimPlugins/Modules/Base/CLOiSimPlugin.cs`) is an abstract `MonoBehaviour` that:
 - Has a typed category via `ICLOiSimPlugin.Type` enum (NONE, WORLD, GROUNDTRUTH, ELEVATOR, ACTOR, MICOM, JOINTCONTROL, SENSOR, GPS, IMU, IR, SONAR, CONTACT, LASER, CAMERA, DEPTHCAMERA, MULTICAMERA, REALSENSE, SEGMENTCAMERA, LOGICALCAMERA)
 - Manages a `Transporter` (NetMQ socket collection) and a `CLOiSimPluginThread` (background thread pool)

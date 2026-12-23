@@ -70,13 +70,16 @@ public class DifferentialDrive : MotorControl
 
 	public override bool Update(messages.Micom.Odometry odomMessage, in float duration, SensorDevices.IMU imuSensor = null)
 	{
+		// Sampling advances the encoder baseline. Reuse the front samples for odometry.
+		var angularVelocityLeft = GetAngularVelocity(Location.FRONT_WHEEL_LEFT);
+		var angularVelocityRight = GetAngularVelocity(Location.FRONT_WHEEL_RIGHT);
+		GetAngularVelocity(Location.REAR_WHEEL_LEFT);
+		GetAngularVelocity(Location.REAR_WHEEL_RIGHT);
+
 		foreach (var motor in _motorList)
 		{
 			motor.Value?.Run(duration);
 		}
-
-		var angularVelocityLeft = GetAngularVelocity(Location.FRONT_WHEEL_LEFT);
-		var angularVelocityRight = GetAngularVelocity(Location.FRONT_WHEEL_RIGHT);
 
 		return (_odometry != null) ? _odometry.Update(odomMessage, angularVelocityLeft, angularVelocityRight, duration, imuSensor) : false;
 	}

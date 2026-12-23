@@ -366,6 +366,44 @@ namespace CLOiSim.Tests.EditMode
 			}
 		}
 
+		private sealed class WheelTestDrive : DifferentialDrive
+		{
+			public WheelTestDrive(Transform root) : base(root) { }
+
+			public void Attach(Location location, Motor motor)
+			{
+				_motorList[location] = motor;
+			}
+		}
+
+		[TestCase(MotorControl.Location.FRONT_WHEEL_LEFT)]
+		[TestCase(MotorControl.Location.REAR_WHEEL_LEFT)]
+		public void DifferentialDrive_BrakesOnCurrentSampleAndRebasesAfterReset(MotorControl.Location location)
+		{
+			var root = Spawn("robot", Vector3.zero);
+			root.AddComponent<ArticulationBody>().immovable = true;
+			var wheel = Spawn("wheel", Vector3.right);
+			wheel.transform.SetParent(root.transform);
+			var body = wheel.AddComponent<ArticulationBody>();
+			body.jointType = ArticulationJointType.RevoluteJoint;
+			body.twistLock = ArticulationDofLock.FreeMotion;
+			body.xDrive = new ArticulationDrive { damping = 1f, forceLimit = 100f };
+			Simulate(1);
+
+			var drive = new WheelTestDrive(root.transform);
+			var motor = new Motor(wheel);
+			motor.SetPID(1, 0, 0, -100, 100, -1000, 1000);
+			drive.Attach(location, motor);
+			drive.Update(null, Step);
+			body.jointPosition = new ArticulationReducedSpace(0.02f);
+			drive.Update(null, Step);
+			Assert.That(body.xDrive.targetVelocity, Is.LessThan(0f));
+
+			drive.Reset();
+			drive.Update(null, Step);
+			Assert.That(body.xDrive.targetVelocity, Is.Zero.Within(1e-5f));
+		}
+
 		[Test]
 		public void FreeFall_FollowsGravity()
 		{
