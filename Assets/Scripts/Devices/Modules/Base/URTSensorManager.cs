@@ -839,7 +839,8 @@ public partial class URTSensorManager : MonoBehaviour
 			pref = isVulkanOrLinux ? "compute" : "auto";
 		}
 
-		var hardwareSupported = RayTracingContext.IsBackendSupported(RayTracingBackend.Hardware);
+		// Sensors dispatch IRayTracingShader, so the Hardware backend needs ray tracing shader support.
+		var hardwareSupported = RayTracingContext.GetCapabilities(RayTracingBackend.Hardware).HasFlag(CapabilityMask.RayTracingShaders);
 
 		switch (pref)
 		{
@@ -848,7 +849,7 @@ public partial class URTSensorManager : MonoBehaviour
 
 			case "hardware":
 				if (!hardwareSupported)
-					Debug.LogWarning("[URTSensorManager] CLOISIM_URT_BACKEND=hardware requested but the device reports no hardware ray-tracing support; falling back to Compute.");
+					Debug.LogWarning("[URTSensorManager] CLOISIM_URT_BACKEND=hardware requested but the device cannot dispatch hardware ray tracing shaders; falling back to Compute.");
 				return hardwareSupported ? RayTracingBackend.Hardware : RayTracingBackend.Compute;
 
 			case "auto":
