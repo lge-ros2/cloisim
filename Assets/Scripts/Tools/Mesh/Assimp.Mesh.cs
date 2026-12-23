@@ -558,7 +558,6 @@ public static partial class MeshLoader
 
 				var meshRenderer = subObject.AddComponent<MeshRenderer>();
 				meshRenderer.sharedMaterial = meshMat.material;
-				meshRenderer.allowOcclusionWhenDynamic = true;
 				meshRenderer.receiveShadows = true;
 
 				subObject.AddComponent<URTSceneChangeNotifier>();

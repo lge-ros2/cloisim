@@ -320,7 +320,6 @@ namespace SensorDevices
 			_camSensor.allowHDR = false;
 			_camSensor.allowMSAA = false;
 			_camSensor.allowDynamicResolution = false;
-			_camSensor.useOcclusionCulling = true;
 			_camSensor.orthographic = false;
 			_camSensor.nearClipPlane = (float)_camParam.NearClip;
 			_camSensor.farClipPlane = (float)_camParam.FarClip;

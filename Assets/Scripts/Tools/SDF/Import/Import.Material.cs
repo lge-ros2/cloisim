@@ -35,7 +35,6 @@ namespace SDFormat
 					renderer.lightProbeUsage = UE.Rendering.LightProbeUsage.BlendProbes;
 					renderer.reflectionProbeUsage = UE.Rendering.ReflectionProbeUsage.BlendProbesAndSkybox;
 					renderer.motionVectorGenerationMode = UE.MotionVectorGenerationMode.ForceNoMotion;
-					renderer.allowOcclusionWhenDynamic = true;
 				}
 
 				if (logs.Length > 0)

@@ -90,7 +90,6 @@ namespace SDFormat
 						meshRenderer.lightProbeUsage = UE.Rendering.LightProbeUsage.BlendProbes;
 						meshRenderer.reflectionProbeUsage = UE.Rendering.ReflectionProbeUsage.BlendProbesAndSkybox;
 						meshRenderer.motionVectorGenerationMode = UE.MotionVectorGenerationMode.ForceNoMotion;
-						meshRenderer.allowOcclusionWhenDynamic = true;
 
 						newVisualGeometryObject.AddComponent<URTSceneChangeNotifier>();
 
@@ -136,7 +135,6 @@ namespace SDFormat
 					{
 						meshRenderer = meshFilter.gameObject.AddComponent<UE.MeshRenderer>();
 						meshRenderer.materials = new UE.Material[] { SDF2Unity.CreateMaterial(meshFilter.name + "_material") };
-						meshRenderer.allowOcclusionWhenDynamic = true;
 						meshRenderer.receiveShadows = true;
 						meshRenderer.lightProbeUsage = UE.Rendering.LightProbeUsage.BlendProbes;
 						meshRenderer.reflectionProbeUsage = UE.Rendering.ReflectionProbeUsage.BlendProbesAndSkybox;

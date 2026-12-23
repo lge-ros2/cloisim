@@ -286,7 +286,7 @@ public static partial class SDF2Unity
 		newMaterial.SetColor(ShaderProps.BaseColor, UE.Color.white);
 		newMaterial.SetColor(ShaderProps.Color, UE.Color.white);
 		newMaterial.SetColor(ShaderProps.EmissionColor, UE.Color.black);
-		newMaterial.globalIlluminationFlags = UE.MaterialGlobalIlluminationFlags.RealtimeEmissive;
+		newMaterial.globalIlluminationFlags = UE.MaterialGlobalIlluminationFlags.RealtimeIndirectEmission;
 		newMaterial.SetTexture(ShaderProps.MetallicGlossMap, null);
 		newMaterial.SetTexture(ShaderProps.SpecGlossMap, null);
 		newMaterial.SetTexture(ShaderProps.BumpMap, null);
