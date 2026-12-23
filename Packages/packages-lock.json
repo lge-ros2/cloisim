@@ -1,12 +1,13 @@
 {
   "dependencies": {
     "com.lge-ros2.physics-backend.physx5": {
-      "version": "file:../../unity-physics-backends/packages/com.lge-ros2.physics-backend.physx5",
+      "version": "https://github.com/lge-ros2/unity-physics-backends.git?path=/packages/com.lge-ros2.physics-backend.physx5#upm/v0.4.0",
       "depth": 0,
-      "source": "local",
+      "source": "git",
       "dependencies": {
         "com.unity.modules.physics": "1.0.0"
-      }
+      },
+      "hash": "a9c2d79b06e1e5caf5a7e47355c233e218da78ae"
     },
     "com.lge-ros2.sdformat": {
       "version": "https://github.com/lge-ros2/sdformat-sharp.git?path=/com.lge-ros2.sdformat#upm/16.1.0",

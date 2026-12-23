@@ -27,7 +27,7 @@ This is a **Unity 6** project. Key packages from `Packages/manifest.json`:
 | `com.unity.nuget.newtonsoft-json` | 3.2.2 |
 | `com.lge-ros2.vhacd` | GitHub (lge-ros2/unity-vhacd, `#upm/v0.1.2`) — V-HACD 4.1 convex decomposition with a disk cache |
 | `com.lge-ros2.sdformat` | GitHub (lge-ros2/sdformat-sharp, `#upm/16.1.0`) — external SDF parser package |
-| `com.lge-ros2.physics-backend.physx5` | Local sibling `../unity-physics-backends`, side channel v5; build and install the native library before opening Unity. Pin a published package with v5 support before distribution. |
+| `com.lge-ros2.physics-backend.physx5` | `upm/v0.4.0` (Unity 6000.7.1f1+, side channel v5). The package installs prebuilt Linux and Windows libraries. Restart Unity after initial installation or replacement. |
 
 Third-party libraries in `Assets/Plugins/` (versioned in the directory name — check there directly, this drifts):
 
@@ -175,7 +175,7 @@ From `ProjectSettings/TimeManager.asset`: fixed timestep 0.01 s (100 Hz), maximu
 
 ### Physics backend
 
-Unity 6.6 lets the GameObject physics engine (`Rigidbody`, `ArticulationBody`, `Collider`) run on a backend plugin. CLOiSim uses **PhysX 5** by default, provided by the external UPM package `com.lge-ros2.physics-backend.physx5` ([unity-physics-backends](https://github.com/lge-ros2/unity-physics-backends), Linux and Windows x86_64). Unity's built-in **PhysX 4** stays available.
+Unity 6.7 lets the GameObject physics engine (`Rigidbody`, `ArticulationBody`, `Collider`) run on a backend plugin. CLOiSim uses **PhysX 5** by default, provided by the external UPM package `com.lge-ros2.physics-backend.physx5` ([unity-physics-backends](https://github.com/lge-ros2/unity-physics-backends), Linux and Windows x86_64). Unity's built-in **PhysX 4** stays available.
 
 | Backend | Where it comes from | `m_CurrentBackendId` |
 |---|---|---|
