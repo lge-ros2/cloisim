@@ -20,6 +20,9 @@ public class MicomPlugin : CLOiSimPlugin
 	private SensorDevices.MicomCommand _micomCommand = null;
 	private SensorDevices.MicomSensor _micomSensor = null;
 	private MotorControl _motorControl = null;
+#if UNITY_EDITOR
+	internal DifferentialDrive BenchmarkDrive => _motorControl as DifferentialDrive;
+#endif
 	private SDFormat.Helper.Link[] _linkHelperInChildren = null;
 	private List<string> _displaySourceUris = new();
 

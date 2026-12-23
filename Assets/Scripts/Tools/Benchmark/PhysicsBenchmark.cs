@@ -19,6 +19,7 @@ using Lge.PhysicsBackend.PhysX5;
 using UnityEngine;
 using Debug = UnityEngine.Debug;
 using Stopwatch = System.Diagnostics.Stopwatch;
+using messages = cloisim.msgs;
 
 // Physics benchmark of articulated robots loaded through the normal world pipeline.
 // Inactive unless the process is started with "-physicsBenchmark <outputDir>" (see scripts/run-physics-benchmark.sh).
@@ -29,7 +30,7 @@ using Stopwatch = System.Diagnostics.Stopwatch;
 //
 // Optional arguments:
 //   -benchModel <prefix>        root models whose name starts with it are measured (default CLOiD_B7)
-//   -benchScenarios <a,b,...>   stand, stand_centered, drop, hang_step, gain_sweep (default: all)
+//   -benchScenarios <a,b,...>   stand, drop, hang_step, gain_sweep (optional: stand_centered, straight, turn)
 //   -benchDts <s,s,...>         timesteps in seconds (default 0.01,0.005,0.002,0.001)
 //   -benchIterations <PxV,...>  position x velocity iterations (default 10x5,4x1,32x8)
 //   -benchStandSeconds <s>      duration of the stand scenario (default 10)
@@ -166,6 +167,7 @@ public class PhysicsBenchmark : MonoBehaviour
 		"max_tilt_deg", "fall_time_s", "stance_pitch_rad",
 		// solver residual per step (PhysX 5 only): scene = every constraint, art = the robots' articulation joints
 		"res_scene_pos_rms", "res_scene_pos_max", "res_scene_vel_rms", "res_scene_vel_max", "res_art_pos_rms", "res_art_pos_max",
+		"forward_m", "lateral_m", "yaw_deg", "wheel_mismatch_m", "brake_path_m", "end_speed_mps", "brake_speed_mps",
 	};
 
 	private string _outputDir;
@@ -685,6 +687,10 @@ public class PhysicsBenchmark : MonoBehaviour
 			row.Set("stance_pitch_rad", _robots[0].stancePitch);
 			switch (config.scenario)
 			{
+			case "straight":
+			case "turn":
+				RunDrive(config, row);
+				break;
 			case "stand":
 			case "stand_centered":
 				RunStand(config, row, ReadFloat("-benchStandSeconds", 10f));
@@ -776,6 +782,97 @@ public class PhysicsBenchmark : MonoBehaviour
 	}
 
 	private static bool IsBad(float v) => float.IsNaN(v) || float.IsInfinity(v);
+
+	private void RunDrive(RunConfig config, Row row)
+	{
+		if (_robots.Count != 1 || !Mathf.Approximately(config.dt, Time.fixedDeltaTime))
+			throw new InvalidOperationException("Drive tests require one robot and the Unity fixed timestep.");
+
+		var robot = _robots[0];
+		var micom = robot.root.GetComponentInChildren<MicomPlugin>();
+		if (micom == null || micom.BenchmarkDrive == null)
+			throw new InvalidOperationException("Drive tests require a Micom differential drive.");
+
+		var drive = micom.BenchmarkDrive;
+		var wheels = robot.joints.Select(j => j.body).Where(b => Motor.FindByArticulationBody(b) != null).ToArray();
+		var radius = SDFormat.Extensions.GetValue<float>(micom.GetPluginParameters(), "wheel/radius");
+		if (wheels.Length != 2 || !(radius > 0f))
+			throw new InvalidOperationException("Expected two driven wheels with a positive radius.");
+		var centers = new Vector3[wheels.Length];
+		var angles = new float[wheels.Length];
+		var odom = new messages.Micom.Odometry
+		{
+			AngularVelocity = new messages.Micom.Odometry.Wheel(),
+			LinearVelocity = new messages.Micom.Odometry.Wheel(),
+			Pose = new messages.Vector3d(),
+			Twist = new messages.Twist { Linear = new messages.Vector3d(), Angular = new messages.Vector3d() }
+		};
+		SetIterations(robot, config.positionIterations, config.velocityIterations);
+		foreach (var follower in robot.followers)
+		{
+			var island = follower.GetComponent<ArticulationBody>();
+			island.solverIterations = config.positionIterations;
+			island.solverVelocityIterations = config.velocityIterations;
+		}
+		ResetAll(0.002f, false, config.dt);
+		drive.Reset();
+		var pose = robot.root.transform;
+		var second = Mathf.RoundToInt(1f / config.dt);
+		var turn = config.scenario == "turn";
+		var origin = Vector3.zero;
+		var heading = Vector3.forward;
+		var brakePath = 0f;
+		var mismatch = 0f;
+		var endSpeed = 0f;
+		for (var i = 0; i < 8 * second; i++)
+		{
+			var moving = i >= 2 * second && i < 6 * second;
+			drive.Drive(moving && !turn ? 0.25f : 0f, moving && turn ? 0.5f : 0f);
+			if (!drive.Update(odom, config.dt))
+				throw new InvalidOperationException("Missing wheel odometry.");
+
+			for (var w = 0; w < wheels.Length; w++)
+			{
+				centers[w] = wheels[w].transform.position;
+				angles[w] = wheels[w].jointPosition[0] * Mathf.Rad2Deg;
+			}
+			if (i == 6 * second)
+				row.Set("brake_speed_mps", endSpeed);
+			var before = pose.position;
+			var forward = Vector3.ProjectOnPlane(pose.forward, Vector3.up).normalized;
+			if (i == 2 * second)
+			{
+				origin = before;
+				heading = forward;
+			}
+			StepOnce(config.dt);
+			var delta = Vector3.ProjectOnPlane(pose.position - before, Vector3.up);
+			// Compare each wheel's arc with its own longitudinal travel, including braking.
+			if (i >= 2 * second)
+			{
+				for (var w = 0; w < wheels.Length; w++)
+				{
+					var angle = Mathf.DeltaAngle(angles[w], wheels[w].jointPosition[0] * Mathf.Rad2Deg);
+					var arc = Unity2SDF.Direction.Curve(angle) * Mathf.Deg2Rad * radius;
+					var travel = Vector3.Dot(wheels[w].transform.position - centers[w], forward);
+					mismatch += Mathf.Abs(arc - travel) / wheels.Length;
+				}
+			}
+			endSpeed = delta.magnitude / config.dt;
+			if (IsBad(endSpeed) || IsBad(mismatch))
+				throw new InvalidOperationException("Invalid drive measurement.");
+			if (i >= 6 * second)
+				brakePath += delta.magnitude;
+		}
+		var displacement = pose.position - origin;
+		row.Set("forward_m", Vector3.Dot(displacement, heading));
+		row.Set("lateral_m", Vector3.Dot(displacement, Vector3.Cross(Vector3.up, heading)));
+		row.Set("yaw_deg", Vector3.SignedAngle(heading, Vector3.ProjectOnPlane(pose.forward, Vector3.up), Vector3.up));
+		row.Set("wheel_mismatch_m", mismatch);
+		row.Set("brake_path_m", brakePath);
+		row.Set("end_speed_mps", endSpeed);
+		row.Set("diverged", false);
+	}
 
 	private void RunStand(RunConfig config, Row row, float seconds)
 	{
