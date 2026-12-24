@@ -343,6 +343,11 @@ public static class VHACD
 				{
 					continue;
 				}
+				if (meshFilter.sharedMesh != mesh)
+				{
+					Debug.LogWarning($"Skip VHACD({meshFilter.name}): sharedMesh changed during decomposition");
+					continue;
+				}
 
 				if (!entry.Decompose)
 				{

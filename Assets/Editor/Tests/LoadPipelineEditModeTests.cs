@@ -1262,6 +1262,44 @@ namespace CLOiSim.Tests.EditMode
 		}
 
 		[Test]
+		public void PhysX5_DecomposedMeshPreservesGapAfterScalingAndTranslation()
+		{
+			if (!Lge.PhysicsBackend.PhysX5.PhysicsBackendInfo.IsActive)
+			{
+				Assert.Ignore("PhysX 5 is not the active backend.");
+			}
+			UseStrictDecomposition();
+			var scene = UnityEditor.SceneManagement.EditorSceneManager.NewPreviewScene();
+			try
+			{
+				var filter = CreateMeshObject(LoadPipelineTestUtil.CreateDumbbell());
+				UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(filter.gameObject, scene);
+				filter.transform.position = new Vector3(10, 2, -5);
+				filter.transform.localScale = new Vector3(0.5f, 2, 1);
+				var colliders = Apply(filter);
+				_created.AddRange(colliders.Select(c => c.sharedMesh));
+				Assert.That(colliders.Length, Is.GreaterThanOrEqualTo(2));
+				var body = filter.gameObject.AddComponent<Rigidbody>();
+				body.isKinematic = true;
+				Physics.SyncTransforms();
+				var physics = scene.GetPhysicsScene();
+				physics.Simulate(0.01f);
+				var center = filter.transform.position + Vector3.up * 3;
+				Assert.That(physics.Raycast(center, Vector3.down, 6f), Is.False, "The gap must remain open.");
+				foreach (var offset in new[] { -1.5f, 1.5f })
+				{
+					Assert.That(physics.Raycast(center + Vector3.right * offset, Vector3.down, out var hit, 6f), Is.True);
+					Assert.That(hit.collider.attachedRigidbody, Is.SameAs(body));
+					Assert.That(hit.distance, Is.EqualTo(2f).Within(0.05f));
+				}
+			}
+			finally
+			{
+				UnityEditor.SceneManagement.EditorSceneManager.ClosePreviewScene(scene);
+			}
+		}
+
+		[Test]
 		public void SharedMesh_IsDecomposedOnceAndReusedForEveryFilter()
 		{
 			UseStrictDecomposition();
@@ -1277,23 +1315,34 @@ namespace CLOiSim.Tests.EditMode
 			Assert.That(secondHulls, Is.EqualTo(firstHulls), "both filters should reference the same hull meshes");
 		}
 
-		[Test]
-		public void Decomposition_IsStoredInDiskCacheAndReloaded()
+		[TestCase(false)]
+		[TestCase(true)]
+		public void Decomposition_ReloadsOrRebuildsDiskCache(bool truncate)
 		{
 			UseStrictDecomposition();
 			_cacheDirectory = Path.Combine(Path.GetTempPath(), "cloisim-vhacd-test-" + Guid.NewGuid().ToString("N"));
-			VHACD.SetDiskCache(new VhacdCache(_cacheDirectory));
+			var cache = new VhacdCache(_cacheDirectory);
+			VHACD.SetDiskCache(cache);
 
 			var mesh = LoadPipelineTestUtil.CreateDumbbell();
-			var hullCount = Apply(CreateMeshObject(mesh)).Length;
-			Assert.That(Directory.GetFiles(_cacheDirectory, "*.bin", SearchOption.AllDirectories).Length, Is.EqualTo(1));
+			var original = Apply(CreateMeshObject(mesh));
+			_created.AddRange(original.Select(collider => collider.sharedMesh));
+			var file = Directory.GetFiles(_cacheDirectory, "*.bin", SearchOption.AllDirectories).Single();
+			if (truncate)
+			{
+				using var stream = File.OpenWrite(file);
+				stream.SetLength(stream.Length / 2);
+			}
 
-			// Drop the in-memory results: the next run has to come from the disk cache.
 			VHACD.ClearCache();
 			var reloaded = Apply(CreateMeshObject(LoadPipelineTestUtil.CreateDumbbell()));
+			_created.AddRange(reloaded.Select(collider => collider.sharedMesh));
 
-			Assert.That(reloaded.Length, Is.EqualTo(hullCount));
+			Assert.That(reloaded.Length, Is.EqualTo(original.Length));
 			Assert.That(reloaded.All(item => item.convex), Is.True);
+			var key = VhacdCache.ComputeKey(mesh.vertices, mesh.triangles, VHACD.Params);
+			Assert.That(cache.TryLoad(key, out var hulls), Is.True);
+			Assert.That(hulls.Length, Is.EqualTo(original.Length));
 		}
 	}
 }

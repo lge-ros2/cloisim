@@ -588,14 +588,8 @@ namespace CLOiSim.Tests.EditMode
 			Assert.AreEqual(0, go.GetComponents<MeshCollider>().Length);
 		}
 
-		[Test]
-		public void ApplyAsync_GameObjectDestroyedMidAwait_CompletesWithoutException()
+		private static TaskCompletionSource<HullData[]> PauseDecomposition(Mesh mesh)
 		{
-			var mesh = CreateConcaveTestMesh("DestroyedMidAwaitMesh");
-			var go = Track(new GameObject("DestroyedMidAwaitHost"));
-			var mf = go.AddComponent<MeshFilter>();
-			mf.sharedMesh = mesh;
-
 			var inFlight = (Dictionary<Mesh, Task<HullData[]>>)InFlightField.GetValue(null);
 			var tcs = new TaskCompletionSource<HullData[]>();
 			inFlight[mesh] = tcs.Task;
@@ -606,6 +600,17 @@ namespace CLOiSim.Tests.EditMode
 			LoadFrameBudget.SetClockForTesting(() => frame, () => ticks, 1.0);
 			_ = LoadFrameBudget.ElapsedInFrameMs;
 			ticks = 100;
+			return tcs;
+		}
+
+		[Test]
+		public void ApplyAsync_GameObjectDestroyedMidAwait_CompletesWithoutException()
+		{
+			var mesh = CreateConcaveTestMesh("DestroyedMidAwaitMesh");
+			var go = Track(new GameObject("DestroyedMidAwaitHost"));
+			var mf = go.AddComponent<MeshFilter>();
+			mf.sharedMesh = mesh;
+			var tcs = PauseDecomposition(mesh);
 
 			var routine = VHACD.ApplyAsync(new[] { mf });
 			Assert.IsTrue(routine.MoveNext(), "ApplyAsync should yield while task is pending and frame budget is exhausted.");
@@ -615,6 +620,84 @@ namespace CLOiSim.Tests.EditMode
 			tcs.SetResult(Array.Empty<HullData>());
 
 			Assert.DoesNotThrow(() => DrainEnumerator(routine));
+		}
+
+		[TestCase(true)]
+		[TestCase(false)]
+		public void ApplyAsync_ReassignedFilterDoesNotReceiveOldColliderOrDisruptOtherConsumer(bool replace)
+		{
+			var mesh = CreateConcaveTestMesh();
+			var reused = Track(new GameObject("reused")).AddComponent<MeshFilter>();
+			var unchanged = Track(new GameObject("unchanged")).AddComponent<MeshFilter>();
+			reused.sharedMesh = unchanged.sharedMesh = mesh;
+			var pending = PauseDecomposition(mesh);
+			var routine = VHACD.ApplyAsync(new[] { reused, unchanged });
+			Assert.That(routine.MoveNext(), Is.True);
+			reused.sharedMesh = replace ? CreateConcaveTestMesh() : null;
+			pending.SetResult(Array.Empty<HullData>());
+			LogAssert.Expect(LogType.Warning, "Skip VHACD(reused): sharedMesh changed during decomposition");
+			LogAssert.Expect(LogType.Warning, new Regex(@"VHACD\(unchanged\): decomposition produced no hulls"));
+			DrainEnumerator(routine);
+			Assert.That(reused.GetComponents<MeshCollider>(), Is.Empty);
+			Assert.That(unchanged.GetComponents<MeshCollider>().Length, Is.EqualTo(1));
+			Assert.That(unchanged.GetComponent<MeshCollider>().sharedMesh, Is.SameAs(mesh));
+		}
+
+		[Test]
+		public void ApplyAsync_CacheClearedDuringAnotherJob_FallsBackWithoutRemovingNewJob()
+		{
+			var cached = Track(new GameObject("cached")).AddComponent<MeshFilter>();
+			var waiting = Track(new GameObject("waiting")).AddComponent<MeshFilter>();
+			cached.sharedMesh = CreateConcaveTestMesh();
+			waiting.sharedMesh = CreateConcaveTestMesh();
+			var cache = (Dictionary<Mesh, List<Mesh>>)ResultCacheField.GetValue(null);
+			cache[cached.sharedMesh] = new List<Mesh> { Track(new Mesh()) };
+			var pending = PauseDecomposition(waiting.sharedMesh);
+			var routine = VHACD.ApplyAsync(new[] { cached, waiting });
+			Assert.That(routine.MoveNext(), Is.True);
+			VHACD.ClearCache();
+			var newer = PauseDecomposition(waiting.sharedMesh);
+			pending.SetResult(new[] { new HullData { Volume = 0 } });
+			LogAssert.Expect(LogType.Warning, new Regex(@"VHACD\(cached\): cached hulls were invalidated"));
+			LogAssert.Expect(LogType.Warning, new Regex(@"VHACD\(waiting\): only degenerate hulls"));
+			DrainEnumerator(routine);
+			foreach (var filter in new[] { cached, waiting })
+			{
+				var collider = filter.GetComponent<MeshCollider>();
+				Assert.That(collider.sharedMesh, Is.SameAs(filter.sharedMesh));
+				Assert.That(collider.convex, Is.False);
+			}
+			var inFlight = (Dictionary<Mesh, Task<HullData[]>>)InFlightField.GetValue(null);
+			Assert.That(inFlight[waiting.sharedMesh], Is.SameAs(newer.Task));
+			newer.SetResult(Array.Empty<HullData>());
+		}
+
+		[Test]
+		public void ApplyAsync_MixedHullQuality_OnlyCachesCookableHulls()
+		{
+			var filter = Track(new GameObject("mixed")).AddComponent<MeshFilter>();
+			filter.sharedMesh = CreateConcaveTestMesh();
+			var pending = PauseDecomposition(filter.sharedMesh);
+			var tetrahedron = new HullData
+			{
+				Vertices = new[] { Vector3.zero, Vector3.right, Vector3.up, Vector3.forward },
+				Triangles = new[] { 0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3 },
+				Volume = 1.0 / 6
+			};
+			pending.SetResult(new[]
+			{
+				new HullData { Volume = -1 },
+				new HullData { Volume = 1, Vertices = new Vector3[3] },
+				tetrahedron
+			});
+			DrainEnumerator(VHACD.ApplyAsync(new[] { filter }));
+			var colliders = filter.GetComponents<MeshCollider>();
+			Assert.That(colliders.Length, Is.EqualTo(1));
+			var hull = Track(colliders[0].sharedMesh);
+			Assert.That(colliders[0].convex, Is.True);
+			Assert.That(hull.vertices, Is.EqualTo(tetrahedron.Vertices));
+			var cache = (Dictionary<Mesh, List<Mesh>>)ResultCacheField.GetValue(null);
+			Assert.That(cache[filter.sharedMesh], Is.EqualTo(new[] { hull }));
 		}
 
 		[Test]
