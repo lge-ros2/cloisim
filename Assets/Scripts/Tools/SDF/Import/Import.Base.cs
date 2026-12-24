@@ -5,7 +5,6 @@
  */
 using System.Collections.Generic;
 using System.Collections;
-using System.Linq;
 using System;
 using UE = UnityEngine;
 
@@ -16,11 +15,12 @@ namespace SDFormat
 		public partial class Base
 		{
 			private Dictionary<Joint, object> _jointObjectList = new();
+			private readonly HashSet<(object model, string link)> _jointParents = new();
 			private float _sceneMaxStepSize;
 			private readonly List<(UE.GameObject target, OdeContact contact)> _pendingContacts = new();
 			private Dictionary<Plugin, object> _pluginObjectList = new();
 			private Dictionary<Gripper, object> _gripperObjectList = new();
-			private List<(UE.Transform parentLink, UE.Transform childRoot, string rootModelName)> _pendingIslandSplits = new();
+			private readonly Dictionary<UE.ArticulationBody, UE.Transform> _islandCandidates = new();
 
 			private static void UpdateEnvironmentIfNeeded(in object targetObject)
 			{
@@ -129,26 +129,15 @@ namespace SDFormat
 				foreach (var item in items)
 				{
 					_jointObjectList.Add(item, parentObject);
+					_jointParents.Add((parentObject, item.ParentName));
 				}
 			}
 
-			// Registered by ImportJoint() for fixed-joint subtrees with too many
-			// internal ArticulationBody nodes to safely join the parent's island.
-			// Processed by SpecifyPose() after pose computation but before the
-			// ArticulationBody enable loop, so the split takes effect before Unity's
-			// native 64-node island limit is evaluated.
-			//
-			// The owning root model's name is resolved here (at registration time,
-			// while parentLink is still attached under its original model hierarchy)
-			// rather than later in SpecifyPose(): earlier splits in the same batch may
-			// have already reparented an ancestor of parentLink out from under the
-			// root model by the time later splits are processed, which would make a
-			// deferred lookup resolve to nothing (e.g. a whole arm subtree split off
-			// before a hand subtree mounted on that same arm is processed).
-			protected void RegisterPendingIslandSplit(UE.Transform parentLink, UE.Transform childRoot)
+			protected bool IsJointParent(object model, string link) => _jointParents.Contains((model, link));
+
+			protected void RegisterIslandCandidate(UE.Transform parentLink, UE.ArticulationBody child)
 			{
-				var rootModelName = parentLink.GetComponentsInParent<Helper.Model>().LastOrDefault()?.name;
-				_pendingIslandSplits.Add((parentLink, childRoot, rootModelName));
+				_islandCandidates[child] = parentLink;
 			}
 
 			protected IEnumerator ImportModels(IReadOnlyList<Model> items, object parentObject = null)
@@ -269,9 +258,10 @@ namespace SDFormat
 			private IEnumerator StartWorld(World world)
 			{
 				_jointObjectList.Clear();
+				_jointParents.Clear();
 				_pluginObjectList.Clear();
 				_gripperObjectList.Clear();
-				_pendingIslandSplits.Clear();
+				_islandCandidates.Clear();
 				_pendingContacts.Clear();
 				Helper.DetachedIslandUtil.ClearDetachedSubtrees();
 
@@ -308,7 +298,7 @@ namespace SDFormat
 				ImportActors(world.Actors);
 				yield return null;
 
-				worldObject?.SpecifyPose(_pendingIslandSplits);
+				worldObject?.SpecifyPose(islandCandidates: _islandCandidates);
 				ApplyPendingContacts();
 				if (worldObject is UE.GameObject root)
 				{
@@ -333,9 +323,10 @@ namespace SDFormat
 			private IEnumerator StartModel(Model model, Action<object> onCreatedRoot)
 			{
 				_jointObjectList.Clear();
+				_jointParents.Clear();
 				_pluginObjectList.Clear();
 				_gripperObjectList.Clear();
-				_pendingIslandSplits.Clear();
+				_islandCandidates.Clear();
 				_pendingContacts.Clear();
 				Helper.DetachedIslandUtil.ClearDetachedSubtrees();
 
@@ -366,7 +357,7 @@ namespace SDFormat
 					}
 				}
 
-				modelObject?.SpecifyPose(_pendingIslandSplits);
+				modelObject?.SpecifyPose(islandCandidates: _islandCandidates);
 				ApplyPendingContacts();
 				if (modelObject is UE.GameObject root)
 					Physx5Plugin.ApplyAutoIterations(root, _sceneMaxStepSize);

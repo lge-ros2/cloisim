@@ -256,7 +256,83 @@ namespace SDFormat
 				body.parentAnchorRotation = UE.Quaternion.Inverse(parentBody.transform.rotation) * anchorWorldRotation;
 			}
 
-			public static void SpecifyPose(this object targetObject, IReadOnlyList<(UE.Transform parentLink, UE.Transform childRoot, string rootModelName)> pendingIslandSplits = null)
+			private const int MaxArticulationIslandSize = 64;
+
+			public static List<UE.ArticulationBody> SelectIslandSplits(
+				UE.ArticulationBody[] bodies, HashSet<UE.ArticulationBody> candidates)
+			{
+				var cuts = new List<UE.ArticulationBody>();
+				if (bodies.Length <= MaxArticulationIslandSize || candidates.Count == 0)
+				{
+					return cuts;
+				}
+
+				// GetComponentsInChildren visits parents before children, including through model frames.
+				var parents = bodies.ToDictionary(body => body, FindParentArticulationBody);
+				var depths = new Dictionary<UE.ArticulationBody, int>();
+				var sizes = new Dictionary<UE.ArticulationBody, int>();
+				var shapes = new Dictionary<UE.ArticulationBody, int>();
+				var shapeIds = new Dictionary<string, int>();
+				var children = bodies.ToLookup(body => parents[body]);
+				foreach (var body in bodies)
+				{
+					depths[body] = parents[body] != null ? depths[parents[body]] + 1 : 0;
+				}
+
+				foreach (var body in bodies.Reverse())
+				{
+					sizes[body] = 1 + children[body].Sum(child => sizes[child]);
+					var branches = children[body].Select(child => shapes[child]).OrderBy(id => id);
+					var key = $"{body.jointType}:{candidates.Contains(body)}({string.Join(",", branches)})";
+					if (!shapeIds.TryGetValue(key, out var id))
+					{
+						id = shapeIds.Count;
+						shapeIds.Add(key, id);
+					}
+					shapes[body] = id;
+				}
+
+				foreach (var root in children[null].Where(body => sizes[body] > MaxArticulationIslandSize))
+				{
+					var available = bodies.Where(body => body != root && candidates.Contains(body) &&
+						body.jointType == UE.ArticulationJointType.FixedJoint &&
+						body.transform.IsChildOf(root.transform)).ToList();
+					var start = cuts.Count;
+					while (sizes[root] > MaxArticulationIslandSize)
+					{
+						// Fit nested branches first. Prefer the smallest matching group that frees enough space.
+						var scope = available.Where(body => sizes[body] > MaxArticulationIslandSize)
+							.OrderByDescending(body => depths[body]).FirstOrDefault() ?? root;
+						var excess = sizes[scope] - MaxArticulationIslandSize;
+						var group = available.Where(body => body != scope && body.transform.IsChildOf(scope.transform))
+							.GroupBy(body => (depths[body], shapes[body]))
+							.Select(items => new { Items = items, Size = items.Sum(body => sizes[body]) })
+							.OrderBy(items => items.Size < excess)
+							.ThenBy(items => items.Size >= excess ? items.Size : -items.Size)
+							.FirstOrDefault();
+						if (group == null)
+						{
+							// No fixed boundary can make this root valid. Leave it intact for the activation guard.
+							cuts.RemoveRange(start, cuts.Count - start);
+							break;
+						}
+						foreach (var cut in group.Items)
+						{
+							cuts.Add(cut);
+							available.RemoveAll(body => body.transform.IsChildOf(cut.transform));
+							for (var parent = parents[cut]; parent != null; parent = parents[parent])
+							{
+								sizes[parent] -= sizes[cut];
+							}
+						}
+					}
+				}
+				return cuts;
+			}
+
+			public static void SpecifyPose(this object targetObject,
+				IReadOnlyList<(UE.Transform parentLink, UE.Transform childRoot, string rootModelName)> pendingIslandSplits = null,
+				IReadOnlyDictionary<UE.ArticulationBody, UE.Transform> islandCandidates = null)
 			{
 				var rootObject = targetObject as UE.GameObject;
 
@@ -314,7 +390,21 @@ namespace SDFormat
 					}
 				}
 
-				// Split off oversized fixed-joint subtrees (registered by ImportJoint())
+				if (islandCandidates != null && islandCandidates.Count > 0)
+				{
+					var splits = SelectIslandSplits(articulationBodies, new(islandCandidates.Keys));
+					pendingIslandSplits = splits.Select(body =>
+					{
+						var parent = islandCandidates[body];
+						var model = parent.GetComponentsInParent<Helper.Model>().LastOrDefault();
+						LoadLog.ForModel(parent, "ImportJoint",
+							$"Splitting fixed joint at '{body.name}' to meet the {MaxArticulationIslandSize}-node limit; " +
+							"the detached island follows its parent without reaction forces.", UE.LogType.Warning);
+						return (parent, body.transform, model?.name);
+					}).ToList();
+				}
+
+				// Split off selected fixed-joint subtrees
 				// into their own ArticulationBody island now: world poses are already
 				// finalized above (SetParent(..., worldPositionStays: true) preserves
 				// them) and self-collision ignoring above already ran while this
@@ -417,6 +507,7 @@ namespace SDFormat
 				// (a generic "hierarchy of articulations..." error with no indication of
 				// which model/root is at fault). Count island sizes up front so a bad
 				// import fails with a clear, actionable message instead.
+				var blocked = new HashSet<UE.ArticulationBody>();
 				{
 					var islandSizeByRoot = new Dictionary<UE.ArticulationBody, int>();
 					foreach (var body in articulationBodies)
@@ -432,16 +523,15 @@ namespace SDFormat
 						islandSizeByRoot[root] = count + 1;
 					}
 
-					const int MaxArticulationIslandSize = 64;
 					foreach (var (root, count) in islandSizeByRoot)
 					{
 						if (count > MaxArticulationIslandSize)
 						{
+							blocked.UnionWith(root.GetComponentsInChildren<UE.ArticulationBody>());
 							UE.Debug.LogError(
 								$"[SpecifyPose] ArticulationBody island rooted at '{root.name}' has {count} nodes, " +
 								$"exceeding Unity's {MaxArticulationIslandSize}-node PhysX articulation limit. " +
-								"Enabling it will trigger a native 'hierarchy of articulations' error. " +
-								"Split this model's fixed-joint sub-trees into separate islands or reduce its DOF.");
+								"Island disabled. Add a fixed-joint boundary or reduce the link count.");
 						}
 					}
 				}
@@ -453,6 +543,10 @@ namespace SDFormat
 
 				foreach (var body in articulationBodies)
 				{
+					if (blocked.Contains(body))
+					{
+						continue;
+					}
 					// A NaN/Inf pose/inertia makes the native PhysX articulation build
 					// SIGSEGV inside set_enabled — which managed try/catch cannot trap.
 					// Skip the enable for that body (logging it) to keep the process alive.

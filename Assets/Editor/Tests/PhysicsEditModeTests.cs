@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Text.RegularExpressions;
@@ -1200,6 +1201,40 @@ namespace CLOiSim.Tests.EditMode
 			islandBody.useGravity = false;
 
 			return (parentBody, islandBody);
+		}
+
+		[Test]
+		public void SpecifyPose_AtCapacity_ImpulseOnMountedTipMovesWholeArticulation()
+		{
+			var root = Spawn("root", Vector3.zero).AddComponent<ArticulationBody>();
+			root.enabled = false;
+			root.useGravity = false;
+			root.linearDamping = 0;
+			var mount = root;
+			var tip = root;
+			for (var i = 1; i < 64; ++i)
+			{
+				var link = Spawn($"link_{i}", Vector3.right * i * 0.01f);
+				link.transform.SetParent(mount.transform, true);
+				tip = link.AddComponent<ArticulationBody>();
+				tip.enabled = false;
+				tip.useGravity = false;
+				tip.linearDamping = 0;
+				if (i == 1)
+				{
+					mount = tip;
+				}
+			}
+
+			SDFormat.Import.Util.SpecifyPose(root.gameObject, islandCandidates:
+				new Dictionary<ArticulationBody, Transform> { [mount] = root.transform });
+			Assert.That(mount.isRoot, Is.False);
+			Assert.That(mount.GetComponent<SDFormat.Helper.KinematicIslandFollower>(), Is.Null);
+			root.WakeUp();
+			tip.AddForce(Vector3.right * 64f, ForceMode.Impulse);
+			_physics.Simulate(0.01f);
+			Assert.That(root.linearVelocity.x, Is.EqualTo(1f).Within(0.01f));
+			Assert.That(tip.linearVelocity.x, Is.EqualTo(root.linearVelocity.x).Within(0.01f));
 		}
 
 		[Test]

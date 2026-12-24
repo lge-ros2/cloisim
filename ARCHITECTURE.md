@@ -177,6 +177,8 @@ From `ProjectSettings/TimeManager.asset`: fixed timestep 0.01 s (100 Hz), maximu
 
 Unity 6.7 lets the GameObject physics engine (`Rigidbody`, `ArticulationBody`, `Collider`) run on a backend plugin. CLOiSim uses **PhysX 5** by default, provided by the external UPM package `com.lge-ros2.physics-backend.physx5` ([unity-physics-backends](https://github.com/lge-ros2/unity-physics-backends), Linux and Windows x86_64). Unity's built-in **PhysX 4** stays available.
 
+After joint assembly and fixed-leaf reduction, the importer counts `ArticulationBody` nodes per connected root, including the root. Up to 64 nodes stay physically coupled. Above that PhysX limit, only SDF fixed joints are eligible for separation. Within each oversized branch, mounts at equal articulation depth with matching joint-type trees are treated together, regardless of names or child order. This preserves structural symmetry, not necessarily geometric symmetry. The importer fits nested branches first and prefers the smallest group that frees enough nodes, otherwise the largest available group. Detached islands follow their parent kinematically and do not transmit reaction forces back to it. If no valid split exists, the importer logs an error and leaves that articulation disabled.
+
 | Backend | Where it comes from | `m_CurrentBackendId` |
 |---|---|---|
 | PhysX 5 (default) | `Assets/Plugins/PhysX5Backend/{linux,windows}/`, copied there by the package's editor installer (both libraries, so either player can be built from either OS) | `1280329781` (`0x4C504835`) |

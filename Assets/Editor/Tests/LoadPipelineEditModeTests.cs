@@ -521,6 +521,299 @@ namespace CLOiSim.Tests.EditMode
 			Assert.That(model.GetComponent<NavMeshObstacle>().carveOnlyStationary, Is.True);
 		}
 
+		private static ArticulationBody AddBranch(Transform parent, int size)
+		{
+			var root = new GameObject("branch").transform;
+			root.SetParent(parent, false);
+			var body = root.gameObject.AddComponent<ArticulationBody>();
+			body.enabled = false;
+			for (var i = 1; i < size; ++i)
+			{
+				var child = AddBranch(root, 1);
+				child.jointType = ArticulationJointType.RevoluteJoint;
+			}
+			return body;
+		}
+
+		[TestCase(23, 0)]
+		[TestCase(24, 0)]
+		[TestCase(25, 2)]
+		public void IslandPlan_CountsEachRootAndKeepsMatchingBranchesTogether(int trunkSize, int expected)
+		{
+			var trunk = AddBranch(_worldRoot.transform, trunkSize);
+			var other = AddBranch(_worldRoot.transform, 30);
+			var mount = new GameObject("mount").transform;
+			mount.SetParent(trunk.transform, false);
+			var left = AddBranch(mount, 20);
+			var right = AddBranch(trunk.transform, 20);
+			var independent = AddBranch(other.transform, 20);
+			var cuts = SDFormat.Import.Util.SelectIslandSplits(
+				_worldRoot.GetComponentsInChildren<ArticulationBody>(), new() { left, right, independent });
+			Assert.That(cuts.Count, Is.EqualTo(expected));
+			Assert.That(cuts, Has.No.Member(independent));
+		}
+
+		[Test]
+		public void IslandPlan_MatchesFourBranchesRegardlessOfNamesAndChildOrder()
+		{
+			var trunk = AddBranch(_worldRoot.transform, 50);
+			var mounts = new HashSet<ArticulationBody>();
+			for (var i = 0; i < 4; ++i)
+			{
+				var mount = AddBranch(trunk.transform, 5);
+				mount.name = $"mount_{i}";
+				mount.transform.GetChild(i).GetComponent<ArticulationBody>().jointType =
+					ArticulationJointType.PrismaticJoint;
+				mounts.Add(mount);
+			}
+			var cuts = SDFormat.Import.Util.SelectIslandSplits(
+				_worldRoot.GetComponentsInChildren<ArticulationBody>(), mounts);
+			Assert.That(cuts, Is.EquivalentTo(mounts));
+		}
+
+		[TestCase(true)]
+		[TestCase(false)]
+		public void IslandPlan_EqualSizesWithDifferentJointsOrBranchingAreNotSymmetric(bool changeType)
+		{
+			var trunk = AddBranch(_worldRoot.transform, 55);
+			var a = AddBranch(trunk.transform, 5);
+			var b = AddBranch(trunk.transform, 5);
+			var tip = b.transform.GetChild(1);
+			if (changeType)
+			{
+				tip.GetComponent<ArticulationBody>().jointType = ArticulationJointType.PrismaticJoint;
+			}
+			else
+			{
+				tip.SetParent(b.transform.GetChild(0), false);
+			}
+			var cuts = SDFormat.Import.Util.SelectIslandSplits(
+				_worldRoot.GetComponentsInChildren<ArticulationBody>(), new() { a, b });
+			Assert.That(cuts.Count, Is.EqualTo(1));
+			Assert.That(cuts[0] == a || cuts[0] == b, Is.True);
+		}
+
+		[Test]
+		public void IslandPlan_RollsBackPartialCutsWithoutAffectingAnotherRoot()
+		{
+			var invalid = AddBranch(_worldRoot.transform, 65);
+			var useless = AddBranch(invalid.transform, 4);
+			var movable = invalid.transform.GetChild(0).GetComponent<ArticulationBody>();
+			var valid = AddBranch(_worldRoot.transform, 60);
+			var needed = AddBranch(valid.transform, 5);
+			var cuts = SDFormat.Import.Util.SelectIslandSplits(
+				_worldRoot.GetComponentsInChildren<ArticulationBody>(), new() { useless, movable, needed });
+			Assert.That(cuts, Is.EqualTo(new[] { needed }));
+		}
+
+		[TestCase(127, 1)]
+		[TestCase(128, 1)]
+		[TestCase(129, 2)]
+		public void IslandPlan_UsesOnlyNecessaryCutsAtDoubleCapacity(int total, int expected)
+		{
+			var trunk = AddBranch(_worldRoot.transform, total - 67);
+			var large = AddBranch(trunk.transform, 64);
+			var small = AddBranch(trunk.transform, 3);
+			var cuts = SDFormat.Import.Util.SelectIslandSplits(
+				_worldRoot.GetComponentsInChildren<ArticulationBody>(), new() { small, large });
+			Assert.That(cuts.Count, Is.EqualTo(expected));
+			Assert.That(cuts, Has.Member(large));
+		}
+
+		[Test]
+		public void IslandPlan_SeededTreesLeaveEveryConnectedComponentWithinCapacity()
+		{
+			var random = new System.Random(7341);
+			for (var trial = 0; trial < 24; ++trial)
+			{
+				var trunk = AddBranch(_worldRoot.transform, random.Next(10, 45));
+				var mounts = new List<ArticulationBody> { trunk };
+				var count = random.Next(6, 18);
+				for (var i = 0; i < count; ++i)
+				{
+					var parent = mounts[random.Next(mounts.Count)];
+					mounts.Add(AddBranch(parent.transform, random.Next(2, 24)));
+				}
+
+				var bodies = trunk.GetComponentsInChildren<ArticulationBody>();
+				var candidates = new HashSet<ArticulationBody>(mounts.Skip(1));
+				var cuts = SDFormat.Import.Util.SelectIslandSplits(bodies, candidates);
+				Assert.That(cuts, Is.Unique, $"trial {trial}");
+				Assert.That(cuts.All(candidates.Contains), Is.True, $"trial {trial}");
+				Assert.That(cuts.Count == 0, Is.EqualTo(bodies.Length <= 64), $"trial {trial}");
+				foreach (var cut in cuts)
+				{
+					cut.transform.SetParent(_worldRoot.transform, true);
+				}
+				var sizes = cuts.Append(trunk)
+					.Select(root => root.GetComponentsInChildren<ArticulationBody>().Length).ToArray();
+				Assert.That(sizes, Is.All.LessThanOrEqualTo(64), $"trial {trial}");
+				Assert.That(sizes.Sum(), Is.EqualTo(bodies.Length), $"trial {trial}");
+			}
+		}
+
+		[Test]
+		public void IslandPlan_SmallestSufficientMountKeepsLargerBranchCoupled()
+		{
+			var trunk = AddBranch(_worldRoot.transform, 39);
+			var large = AddBranch(trunk.transform, 20);
+			var enough = AddBranch(trunk.transform, 8);
+			var small = AddBranch(trunk.transform, 5);
+			var cuts = SDFormat.Import.Util.SelectIslandSplits(
+				_worldRoot.GetComponentsInChildren<ArticulationBody>(), new() { large, enough, small });
+			Assert.That(cuts, Is.EqualTo(new[] { enough }));
+		}
+
+		[Test]
+		public void IslandPlan_PrefersInnerMountWhenItFreesEnoughSpace()
+		{
+			var trunk = AddBranch(_worldRoot.transform, 50);
+			var adapter = AddBranch(trunk.transform, 2);
+			var hand = AddBranch(adapter.transform, 20);
+			var cuts = SDFormat.Import.Util.SelectIslandSplits(
+				_worldRoot.GetComponentsInChildren<ArticulationBody>(), new() { adapter, hand });
+			Assert.That(cuts, Is.EqualTo(new[] { hand }));
+		}
+
+		[Test]
+		public void SpecifyPose_OversizedChainWithoutFixedBoundary_DisablesOnlyThatRoot()
+		{
+			var oversized = AddBranch(_worldRoot.transform, 65);
+			var valid = AddBranch(_worldRoot.transform, 2);
+			UnityEngine.TestTools.LogAssert.Expect(LogType.Error, new Regex("has 65 nodes.*Island disabled"));
+			SDFormat.Import.Util.SpecifyPose(_worldRoot);
+			Assert.That(oversized.GetComponentsInChildren<ArticulationBody>().Any(body => body.enabled), Is.False);
+			Assert.That(valid.enabled, Is.True);
+		}
+
+		[Test]
+		public void IslandPlan_FitsOversizedNestedMountBeforeCuttingOuterMount()
+		{
+			var trunk = AddBranch(_worldRoot.transform, 55);
+			var arm = AddBranch(trunk.transform, 50);
+			var hand = AddBranch(arm.transform, 20);
+			var cuts = SDFormat.Import.Util.SelectIslandSplits(
+				_worldRoot.GetComponentsInChildren<ArticulationBody>(), new() { arm, hand });
+			Assert.That(cuts, Is.EqualTo(new[] { hand, arm }));
+		}
+
+		[Test]
+		public void SpecifyPose_AutomaticSplitPreservesWorldPoseAndFollowsAfterReset()
+		{
+			var model = CreateModel();
+			model.name = "pose_robot";
+			var parent = AddBranch(model.transform, 62);
+			var mount = AddBranch(parent.transform, 3);
+			parent.transform.SetPositionAndRotation(new Vector3(1, 2, 3), Quaternion.Euler(0, 45, 0));
+			var local = new Pose(new Vector3(0.25f, 0.5f, 0), Quaternion.Euler(15, 0, 30));
+			mount.transform.SetLocalPositionAndRotation(local.position, local.rotation);
+			var initial = new Pose(mount.transform.position, mount.transform.rotation);
+
+			SDFormat.Import.Util.SpecifyPose(model.gameObject, islandCandidates:
+				new Dictionary<ArticulationBody, Transform> { [mount] = parent.transform });
+			TrackDetachedContainer(model, mount.transform);
+			Assert.That(mount.isRoot, Is.True);
+			Assert.That(Vector3.Distance(mount.transform.position, initial.position), Is.LessThan(1e-5f));
+			Assert.That(Quaternion.Angle(mount.transform.rotation, initial.rotation), Is.LessThan(0.05f));
+			var follower = mount.GetComponent<Helper.KinematicIslandFollower>();
+			Assert.That(follower.ParentLink, Is.SameAs(parent.transform));
+			model.Reset();
+			parent.TeleportRoot(Vector3.left, Quaternion.Euler(0, -30, 0));
+			follower.Follow();
+			var expected = local.GetTransformedBy(parent.transform);
+			Assert.That(Vector3.Distance(mount.transform.position, expected.position), Is.LessThan(1e-5f));
+			Assert.That(Quaternion.Angle(mount.transform.rotation, expected.rotation), Is.LessThan(0.05f));
+			var owned = Helper.DetachedIslandUtil.GetComponentsInChildrenIncludingOwnedDetachedIslands
+				<ArticulationBody>(model.transform);
+			Assert.That(owned.Length, Is.EqualTo(65));
+			Assert.That(owned, Is.Unique);
+		}
+
+		// Supply assembled links without loading a scene; keep the real deferred joint and pose pipeline.
+		private sealed class JointLoader : SDFormat.Import.Loader
+		{
+			public GameObject Root { get; set; }
+
+			protected override IEnumerator ImportModel(SDFormat.Model model, object parentObject, Action<object> onCreatedRoot)
+			{
+				StoreJoints(model.Joints, Root);
+				onCreatedRoot(Root);
+				yield break;
+			}
+		}
+
+		[TestCase(true)]
+		[TestCase(false)]
+		public void StartModel_JointOrderAndReloadPreserveMountMassAndTopology(bool mountFirst)
+		{
+			const string fixedJoint = "<joint name='mount_joint' type='fixed'>" +
+				"<parent>base_link</parent><child>mount</child></joint>";
+			const string tipJoint = "<joint name='tip_joint' type='revolute'>" +
+				"<parent>mount</parent><child>tip</child><axis><xyz>0 0 1</xyz></axis></joint>";
+			var document = new SDFormat.Root();
+			document.LoadSdfString("<sdf version='1.12'><model name='ordered_robot'>" +
+				"<link name='base_link'/><link name='mount'/><link name='tip'/>" +
+				(mountFirst ? fixedJoint + tipJoint : tipJoint + fixedJoint) + "</model></sdf>");
+			var sdf = document.StandaloneModel;
+
+			var loader = new JointLoader();
+			var instance = typeof(Main).GetField("_instance", BindingFlags.NonPublic | BindingFlags.Static);
+			var previous = instance.GetValue(null);
+			var main = _worldRoot.AddComponent<Main>();
+			typeof(Main).GetField("_worldRoot", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(main, _worldRoot);
+			foreach (var total in new[] { 65, 64 })
+			{
+				var model = CreateModel();
+				model.name = sdf.Name;
+				AddRootBody(model);
+				var parent = CreateLink(model, "base_link", 2f);
+				var mount = CreateLink(model, "mount", 0.75f);
+				var tip = CreateLink(model, "tip", 0.25f);
+				parent.tag = mount.tag = tip.tag = TagNames.Link;
+				AddBranch(parent.transform, total - 4);
+				loader.Root = model.gameObject;
+				instance.SetValue(null, main);
+				try
+				{
+					LoadPipelineTestUtil.Drive(loader.Start(sdf));
+				}
+				finally
+				{
+					instance.SetValue(null, previous);
+				}
+				Assert.That(mount.GetComponent<ArticulationBody>().mass, Is.EqualTo(0.75f));
+				Assert.That(mount.JointName, Is.EqualTo("mount_joint"));
+				Assert.That(tip.transform.parent, Is.SameAs(mount.transform));
+				Assert.That(mount.transform.IsChildOf(parent.transform), Is.EqualTo(total == 64));
+				var followers = Helper.DetachedIslandUtil.GetComponentsInChildrenIncludingOwnedDetachedIslands
+					<Helper.KinematicIslandFollower>(model.transform);
+				Assert.That(followers.Length, Is.EqualTo(total == 65 ? 1 : 0));
+				foreach (var body in _worldRoot.GetComponentsInChildren<ArticulationBody>())
+				{
+					body.enabled = false;
+				}
+				foreach (var follower in followers)
+				{
+					Object.DestroyImmediate(follower.gameObject);
+				}
+				Object.DestroyImmediate(model.gameObject);
+			}
+		}
+
+		private void TrackDetachedContainer(Helper.Model model, Transform child)
+		{
+			if (!child.IsChildOf(_worldRoot.transform))
+			{
+				var detachedContainer = Main.WorldRoot != null
+					? Main.WorldRoot.transform.Find($"{model.name}_DetachedIslands")?.gameObject
+					: child.root.gameObject;
+				if (detachedContainer != null)
+				{
+					_created.Add(detachedContainer);
+				}
+			}
+		}
+
 		[Test]
 		public void SpecifyPose_SplitOffIslandLinks_HaveArticulationBodiesResolved()
 		{
@@ -550,16 +843,7 @@ namespace CLOiSim.Tests.EditMode
 
 			SDFormat.Import.Util.SpecifyPose(model.gameObject, pendingSplits);
 
-			if (!handBase.transform.IsChildOf(_worldRoot.transform))
-			{
-				var detachedContainer = Main.WorldRoot != null
-					? Main.WorldRoot.transform.Find($"{model.name}_DetachedIslands")?.gameObject
-					: handBase.transform.root.gameObject;
-				if (detachedContainer != null)
-				{
-					_created.Add(detachedContainer);
-				}
-			}
+			TrackDetachedContainer(model, handBase.transform);
 
 			Assert.That(handBase.transform.IsChildOf(armLink.transform), Is.False);
 			Assert.That(LoadPipelineTestUtil.GetField<ArticulationBody>(handBase, "_artBody"), Is.SameAs(handBase.GetComponent<ArticulationBody>()));
