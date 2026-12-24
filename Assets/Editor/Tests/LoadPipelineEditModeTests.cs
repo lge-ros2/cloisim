@@ -27,6 +27,26 @@ namespace CLOiSim.Tests.EditMode
 	{
 		private const BindingFlags InstanceFlags = BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
 
+		public sealed class WorldScope : IDisposable
+		{
+			private static readonly FieldInfo Instance = typeof(Main).GetField("_instance",
+				BindingFlags.NonPublic | BindingFlags.Static);
+			private readonly object _previous = Instance.GetValue(null);
+
+			public WorldScope(GameObject world, GameObject host)
+			{
+				var main = host.AddComponent<Main>();
+				typeof(Main).GetField("_worldRoot", InstanceFlags).SetValue(main, world);
+				Instance.SetValue(null, main);
+			}
+
+			public void Dispose()
+			{
+				Instance.SetValue(null, _previous);
+				GC.SuppressFinalize(this);
+			}
+		}
+
 		// EditMode does not run Awake()/Start() of the SDF helpers, so they are invoked explicitly.
 		public static void InvokeLifecycle(Component component, Type declaringType, string methodName)
 		{
@@ -804,10 +824,7 @@ namespace CLOiSim.Tests.EditMode
 			var sdf = document.StandaloneModel;
 
 			var loader = new JointLoader();
-			var instance = typeof(Main).GetField("_instance", BindingFlags.NonPublic | BindingFlags.Static);
-			var previous = instance.GetValue(null);
-			var main = _worldRoot.AddComponent<Main>();
-			typeof(Main).GetField("_worldRoot", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(main, _worldRoot);
+			using var scope = new LoadPipelineTestUtil.WorldScope(_worldRoot, _worldRoot);
 			foreach (var total in new[] { 65, 64 })
 			{
 				var model = CreateModel();
@@ -819,15 +836,7 @@ namespace CLOiSim.Tests.EditMode
 				parent.tag = mount.tag = tip.tag = TagNames.Link;
 				AddBranch(parent.transform, total - 4);
 				loader.Root = model.gameObject;
-				instance.SetValue(null, main);
-				try
-				{
-					LoadPipelineTestUtil.Drive(loader.Start(sdf));
-				}
-				finally
-				{
-					instance.SetValue(null, previous);
-				}
+				LoadPipelineTestUtil.Drive(loader.Start(sdf));
 				Assert.That(mount.GetComponent<ArticulationBody>().mass, Is.EqualTo(0.75f));
 				Assert.That(mount.JointName, Is.EqualTo("mount_joint"));
 				Assert.That(tip.transform.parent, Is.SameAs(mount.transform));

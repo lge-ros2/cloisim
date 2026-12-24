@@ -34,30 +34,13 @@ namespace SDFormat
 					return;
 				}
 
-				if (linkObjectChild is null || linkObjectParent is null)
+				// TF needs the joint frame even when a fixed leaf has no articulation body.
+				var linkHelper = linkObjectChild.GetComponent<Helper.Link>();
+				if (linkHelper != null)
 				{
-					Debug.LogWarning($"RigidBody of Link is NULL!!! Child({linkObjectChild}) Parent({linkObjectParent})");
-					return;
-				}
-
-				// Frame/TF metadata is independent of ArticulationBody presence:
-				// CLOiSimPlugin.ResolvePluginParentFrameName() reads
-				// Helper.Link.JointChildLinkName to build TF parent frame ids, so it
-				// must still be populated on every path below that skips the normal
-				// ArticulationBody chaining (which sets it further down instead).
-				var jointName = joint.Name;
-				var jointParentName = joint.ParentName;
-				var jointChildName = joint.ChildName;
-
-				void SetJointFrameMetadata()
-				{
-					var linkHelper = linkObjectChild.GetComponent<Helper.Link>();
-					if (linkHelper != null)
-					{
-						linkHelper.JointName = jointName;
-						linkHelper.JointParentLinkName = jointParentName;
-						linkHelper.JointChildLinkName = jointChildName;
-					}
+					linkHelper.JointName = joint.Name;
+					linkHelper.JointParentLinkName = joint.ParentName;
+					linkHelper.JointChildLinkName = joint.ChildName;
 				}
 
 				// A fixed-joint leaf (no actuated joints anywhere below it, e.g. a
@@ -74,18 +57,16 @@ namespace SDFormat
 					var subtree = linkObjectChild.GetComponentsInChildren<UE.ArticulationBody>(true);
 					if (subtree.Length == 0 || (subtree.Length == 1 && subtree[0].transform == linkObjectChild))
 					{
-						var hasSensor = linkObjectChild.GetComponentInChildren<Device>() != null;
-						var childArticulationBodyToDrop = linkObjectChild.GetComponent<UE.ArticulationBody>();
-						if (childArticulationBodyToDrop != null)
+						if (subtree.Length == 1)
 						{
-							if (!hasSensor)
+							if (linkObjectChild.GetComponentInChildren<Device>() == null)
 							{
 								LoadLog.ForModel(targetObject.transform, "ImportJoint",
 									$"Dropping ArticulationBody on fixed-joint leaf link '{linkObjectChild.name}' " +
-									$"(mass={childArticulationBodyToDrop.mass:F3}) to stay under the articulation-island node limit; " +
+									$"(mass={subtree[0].mass:F3}) to stay under the articulation-island node limit; " +
 									"its mass is not folded into the parent.", UE.LogType.Warning);
 							}
-							UE.Object.DestroyImmediate(childArticulationBodyToDrop);
+							UE.Object.DestroyImmediate(subtree[0]);
 						}
 
 						// SetArticulationBodyRelationship() is skipped on this path (no
@@ -94,8 +75,6 @@ namespace SDFormat
 						// Do that reparenting here so the scene hierarchy still reflects
 						// the SDF joint's parent/child relationship.
 						Implement.Joint.ReparentUnderJointParent(linkObjectParent, linkObjectChild);
-
-						SetJointFrameMetadata();
 
 						return;
 					}
@@ -128,18 +107,17 @@ namespace SDFormat
 				// through this path will lose the original relative_to joint
 				// reference (it will be re-saved relative to the parent link with an
 				// equivalent absolute offset instead).
-				var childLinkHelper = linkObjectChild.GetComponent<Helper.Link>();
-				if (childLinkHelper != null && childLinkHelper.PoseRelativeTo == joint.Name)
+				if (linkHelper != null && linkHelper.PoseRelativeTo == joint.Name)
 				{
 					var (jointPos, jointRot) = joint.RawPose.ToUnity();
-					var (childPos, childRot) = (childLinkHelper.Pose ?? Math.Pose3d.Zero).ToUnity();
+					var (childPos, childRot) = (linkHelper.Pose ?? Math.Pose3d.Zero).ToUnity();
 					var finalPos = jointPos + jointRot * childPos;
 					var finalRot = jointRot * childRot;
 
 					linkObjectChild.localPosition = finalPos;
 					linkObjectChild.localRotation = finalRot;
-					childLinkHelper.Pose = null;
-					childLinkHelper.PoseRelativeTo = null;
+					linkHelper.Pose = null;
+					linkHelper.PoseRelativeTo = null;
 
 					// anchorPosition/anchorRotation must describe the pivot in the
 					// CHILD's own local frame (i.e. offset from the child's own
@@ -158,17 +136,12 @@ namespace SDFormat
 					RegisterIslandCandidate(linkObjectParent, articulationBodyChild);
 				}
 
-				var linkHelper = linkObjectChild.GetComponent<Helper.Link>();
 				if (linkHelper != null)
 				{
 					var axis1xyz = UE.Vector3.zero;
 					var axisSpringReference = 0f;
 					var axis2xyz = UE.Vector3.zero;
 					var axis2SpringReference = 0f;
-
-					linkHelper.JointName = joint.Name;
-					linkHelper.JointParentLinkName = joint.ParentName;
-					linkHelper.JointChildLinkName = joint.ChildName;
 
 					if (joint.Axis != null)
 					{

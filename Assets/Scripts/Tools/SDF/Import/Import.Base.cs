@@ -255,7 +255,7 @@ namespace SDFormat
 				}
 			}
 
-			private IEnumerator StartWorld(World world)
+			private void ClearImportState()
 			{
 				_jointObjectList.Clear();
 				_jointParents.Clear();
@@ -263,12 +263,10 @@ namespace SDFormat
 				_gripperObjectList.Clear();
 				_islandCandidates.Clear();
 				_pendingContacts.Clear();
-				Helper.DetachedIslandUtil.ClearDetachedSubtrees();
+			}
 
-				var worldObject = ImportWorld(world);
-
-				yield return ImportModels(world.Models);
-
+			private void ImportDeferredJointsAndGrippers()
+			{
 				foreach (var jointObject in _jointObjectList)
 				{
 					try
@@ -293,20 +291,23 @@ namespace SDFormat
 					}
 				}
 
-				StorePlugins(world.Plugins, worldObject);
+			}
 
-				ImportActors(world.Actors);
-				yield return null;
-
-				worldObject?.SpecifyPose(islandCandidates: _islandCandidates);
+			private void FinalizePhysics(object target, World world = null)
+			{
+				target?.SpecifyPose(islandCandidates: _islandCandidates);
 				ApplyPendingContacts();
-				if (worldObject is UE.GameObject root)
+				if (target is UE.GameObject root)
 				{
-					_sceneMaxStepSize = Loader.ApplyWorldStep(world, root);
+					if (world != null)
+						_sceneMaxStepSize = Loader.ApplyWorldStep(world, root);
 					Physx5Plugin.ApplyAutoIterations(root, _sceneMaxStepSize);
 				}
-				UpdateEnvironmentIfNeeded(worldObject);
+				UpdateEnvironmentIfNeeded(target);
+			}
 
+			private void ImportDeferredPlugins()
+			{
 				foreach (var pluginObject in _pluginObjectList)
 				{
 					try
@@ -320,60 +321,31 @@ namespace SDFormat
 				}
 			}
 
+			private IEnumerator StartWorld(World world)
+			{
+				ClearImportState();
+				Helper.DetachedIslandUtil.ClearDetachedSubtrees();
+
+				var worldObject = ImportWorld(world);
+				yield return ImportModels(world.Models);
+				ImportDeferredJointsAndGrippers();
+				StorePlugins(world.Plugins, worldObject);
+				ImportActors(world.Actors);
+				yield return null;
+
+				FinalizePhysics(worldObject, world);
+				ImportDeferredPlugins();
+			}
+
 			private IEnumerator StartModel(Model model, Action<object> onCreatedRoot)
 			{
-				_jointObjectList.Clear();
-				_jointParents.Clear();
-				_pluginObjectList.Clear();
-				_gripperObjectList.Clear();
-				_islandCandidates.Clear();
-				_pendingContacts.Clear();
-				// Adding a model must preserve detached islands owned by other live models.
+				ClearImportState();
 				object modelObject = null;
 				yield return ImportModel(model, onCreatedRoot: obj => modelObject = obj);
 
-				foreach (var jointObject in _jointObjectList)
-				{
-					try
-					{
-						ImportJoint(jointObject.Key, jointObject.Value);
-					}
-					catch (Exception e)
-					{
-						UE.Debug.LogError($"Failed to import joint '{jointObject.Key.Name}', skipping it: {e}");
-					}
-				}
-
-				foreach (var gripperObject in _gripperObjectList)
-				{
-					try
-					{
-						ImportGripper(gripperObject.Key, gripperObject.Value);
-					}
-					catch (Exception e)
-					{
-						UE.Debug.LogError($"Failed to import gripper '{gripperObject.Key.Name}', skipping it: {e}");
-					}
-				}
-
-				modelObject?.SpecifyPose(islandCandidates: _islandCandidates);
-				ApplyPendingContacts();
-				if (modelObject is UE.GameObject root)
-					Physx5Plugin.ApplyAutoIterations(root, _sceneMaxStepSize);
-				UpdateEnvironmentIfNeeded(modelObject);
-
-				foreach (var pluginObject in _pluginObjectList)
-				{
-					try
-					{
-						ImportPlugin(pluginObject.Key, pluginObject.Value);
-					}
-					catch (Exception e)
-					{
-						UE.Debug.LogError($"Failed to import plugin '{pluginObject.Key.Name}', skipping it: {e}");
-					}
-				}
-
+				ImportDeferredJointsAndGrippers();
+				FinalizePhysics(modelObject);
+				ImportDeferredPlugins();
 				onCreatedRoot?.Invoke(modelObject);
 			}
 		}

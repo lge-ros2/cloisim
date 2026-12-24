@@ -240,14 +240,8 @@ namespace SDFormat
 					(body.automaticInertiaTensor || IsFinite(body.inertiaTensor));
 			}
 
-			private static void UpdateParentAnchor(UE.ArticulationBody body)
+			private static void UpdateParentAnchor(UE.ArticulationBody body, UE.ArticulationBody parentBody)
 			{
-				var parentBody = FindParentArticulationBody(body);
-				if (parentBody == null)
-				{
-					return;
-				}
-
 				var anchorWorldPosition = body.transform.TransformPoint(body.anchorPosition);
 				var anchorWorldRotation = body.transform.rotation * body.anchorRotation;
 
@@ -269,19 +263,37 @@ namespace SDFormat
 
 				// GetComponentsInChildren visits parents before children, including through model frames.
 				var parents = bodies.ToDictionary(body => body, FindParentArticulationBody);
-				var depths = new Dictionary<UE.ArticulationBody, int>();
-				var sizes = new Dictionary<UE.ArticulationBody, int>();
-				var shapes = new Dictionary<UE.ArticulationBody, int>();
-				var shapeIds = new Dictionary<string, int>();
-				var children = bodies.ToLookup(body => parents[body]);
-				foreach (var body in bodies)
+				var sizes = bodies.ToDictionary(body => body, body => 1);
+				for (var i = bodies.Length - 1; i >= 0; i--)
 				{
-					depths[body] = parents[body] != null ? depths[parents[body]] + 1 : 0;
+					var parent = parents[bodies[i]];
+					if (parent != null)
+						sizes[parent] += sizes[bodies[i]];
 				}
 
-				foreach (var body in bodies.Reverse())
+				// Only oversized components need structural comparisons.
+				var depths = new Dictionary<UE.ArticulationBody, int>();
+				foreach (var body in bodies)
 				{
-					sizes[body] = 1 + children[body].Sum(child => sizes[child]);
+					var parent = parents[body];
+					if (parent == null)
+					{
+						if (sizes[body] > MaxArticulationIslandSize)
+							depths.Add(body, 0);
+					}
+					else if (depths.TryGetValue(parent, out var depth))
+						depths.Add(body, depth + 1);
+				}
+				if (depths.Count == 0)
+					return cuts;
+
+				var shapes = new Dictionary<UE.ArticulationBody, int>();
+				var shapeIds = new Dictionary<string, int>();
+				var oversized = bodies.Where(depths.ContainsKey).ToList();
+				var children = oversized.ToLookup(body => parents[body]);
+				for (var i = oversized.Count - 1; i >= 0; i--)
+				{
+					var body = oversized[i];
 					var branches = children[body].Select(child => shapes[child]).OrderBy(id => id);
 					var key = $"{body.jointType}:{candidates.Contains(body)}({string.Join(",", branches)})";
 					if (!shapeIds.TryGetValue(key, out var id))
@@ -292,9 +304,9 @@ namespace SDFormat
 					shapes[body] = id;
 				}
 
-				foreach (var root in children[null].Where(body => sizes[body] > MaxArticulationIslandSize))
+				foreach (var root in children[null])
 				{
-					var available = bodies.Where(body => body != root && candidates.Contains(body) &&
+					var available = oversized.Where(body => body != root && candidates.Contains(body) &&
 						body.jointType == UE.ArticulationJointType.FixedJoint &&
 						body.transform.IsChildOf(root.transform)).ToList();
 					var start = cuts.Count;
@@ -338,12 +350,31 @@ namespace SDFormat
 
 				var articulationBodies = rootObject.GetComponentsInChildren<UE.ArticulationBody>();
 
-				// Due to articulation body transformation
+				// Keep the original body list so detached islands are enabled too.
 				foreach (var body in articulationBodies)
 				{
 					body.enabled = false;
 				}
 
+				ApplyPoses(rootObject);
+				ConfigureSelfCollision(rootObject);
+				if (islandCandidates != null && islandCandidates.Count > 0)
+					pendingIslandSplits = PlanIslandSplits(articulationBodies, islandCandidates);
+				SplitArticulationIslands(rootObject, pendingIslandSplits);
+				var islandSizes = UpdateAnchorsAndCountIslands(articulationBodies);
+				ValidateAndEnableArticulations(articulationBodies, islandSizes);
+
+				// PhysX 5 collision groups require enabled bodies.
+				if (pendingIslandSplits != null)
+				{
+					foreach (var (parentLink, childRoot, _) in pendingIslandSplits)
+						ShareIslandCollisionGroup(parentLink, childRoot);
+				}
+				RefreshImportedComponents(rootObject, pendingIslandSplits);
+			}
+
+			private static void ApplyPoses(UE.GameObject rootObject)
+			{
 				foreach (var baseHelper in rootObject.GetComponentsInChildren<Helper.Base>())
 				{
 					var pose = baseHelper?.Pose;
@@ -378,7 +409,10 @@ namespace SDFormat
 					baseHelper.SetPose(localPosition, localRotation);
 					baseHelper.ResetPose();
 				}
+			}
 
+			private static void ConfigureSelfCollision(UE.GameObject rootObject)
+			{
 				// Every link's own colliders and its siblings' now exist (the whole
 				// model has finished importing), so this is the first point where
 				// self-collision can be correctly ignored across the whole hierarchy.
@@ -390,29 +424,27 @@ namespace SDFormat
 					}
 				}
 
-				if (islandCandidates != null && islandCandidates.Count > 0)
-				{
-					var splits = SelectIslandSplits(articulationBodies, new(islandCandidates.Keys));
-					pendingIslandSplits = splits.Select(body =>
-					{
-						var parent = islandCandidates[body];
-						var model = parent.GetComponentsInParent<Helper.Model>().LastOrDefault();
-						LoadLog.ForModel(parent, "ImportJoint",
-							$"Splitting fixed joint at '{body.name}' to meet the {MaxArticulationIslandSize}-node limit; " +
-							"the detached island follows its parent without reaction forces.", UE.LogType.Warning);
-						return (parent, body.transform, model?.name);
-					}).ToList();
-				}
+			}
 
-				// Split off selected fixed-joint subtrees
-				// into their own ArticulationBody island now: world poses are already
-				// finalized above (SetParent(..., worldPositionStays: true) preserves
-				// them) and self-collision ignoring above already ran while this
-				// subtree was still nested under its original root model, so the
-				// Physics.IgnoreCollision() pairs it registered stay valid regardless of
-				// this reparenting. This must happen before the island-size check and
-				// enable loop below, which is the only point where Unity's native
-				// 64-node limit is actually evaluated.
+			private static List<(UE.Transform, UE.Transform, string)> PlanIslandSplits(
+				UE.ArticulationBody[] articulationBodies, IReadOnlyDictionary<UE.ArticulationBody, UE.Transform> islandCandidates)
+			{
+				var splits = SelectIslandSplits(articulationBodies, new(islandCandidates.Keys));
+				// Resolve every model name before moving any nested branches.
+				return splits.Select(body =>
+				{
+					var parent = islandCandidates[body];
+					var model = parent.GetComponentsInParent<Helper.Model>().LastOrDefault();
+					LoadLog.ForModel(parent, "ImportJoint",
+						$"Splitting fixed joint at '{body.name}' to meet the {MaxArticulationIslandSize}-node limit; " +
+						"the detached island follows its parent without reaction forces.", UE.LogType.Warning);
+					return (parent, body.transform, model?.name);
+				}).ToList();
+			}
+
+			private static void SplitArticulationIslands(UE.GameObject rootObject,
+				IReadOnlyList<(UE.Transform parentLink, UE.Transform childRoot, string rootModelName)> pendingIslandSplits)
+			{
 				if (pendingIslandSplits != null)
 				{
 					foreach (var (parentLink, childRoot, rootModelName) in pendingIslandSplits)
@@ -479,19 +511,30 @@ namespace SDFormat
 						follower.Initialize(parentLink, offsetPos, offsetRot);
 					}
 				}
+			}
 
+			private static Dictionary<UE.ArticulationBody, int> UpdateAnchorsAndCountIslands(
+				UE.ArticulationBody[] articulationBodies)
+			{
+				// Detaching a subtree preserves parent-first order but changes its root.
+				var roots = new Dictionary<UE.ArticulationBody, UE.ArticulationBody>(articulationBodies.Length);
+				var sizes = new Dictionary<UE.ArticulationBody, int>();
 				foreach (var body in articulationBodies)
 				{
-					UpdateParentAnchor(body);
-				}
-
-				// Before enabling, mark root ABs in static models as immovable
-				// to prevent joint spring forces from shifting them.
-				foreach (var body in articulationBodies)
-				{
-					// A root AB has no parent AB in the hierarchy
-					var parentAB = FindParentArticulationBody(body);
-					if (parentAB == null)
+					var parent = FindParentArticulationBody(body);
+					var root = body;
+					if (parent != null)
+					{
+						UpdateParentAnchor(body, parent);
+						if (!roots.TryGetValue(parent, out root))
+						{
+							// A standalone import may start below an existing articulation.
+							root = parent;
+							while (FindParentArticulationBody(root) is UE.ArticulationBody ancestor)
+								root = ancestor;
+						}
+					}
+					else
 					{
 						var modelHelper = body.GetComponentInParent<Helper.Model>();
 						if (modelHelper != null && modelHelper.isStatic)
@@ -499,8 +542,16 @@ namespace SDFormat
 							body.immovable = true;
 						}
 					}
+					roots.Add(body, root);
+					sizes.TryGetValue(root, out var count);
+					sizes[root] = count + 1;
 				}
+				return sizes;
+			}
 
+			private static void ValidateAndEnableArticulations(UE.ArticulationBody[] articulationBodies,
+				Dictionary<UE.ArticulationBody, int> islandSizeByRoot)
+			{
 				// PhysX's reduced-coordinate articulation solver hard-caps a single
 				// connected ArticulationBody hierarchy ("island") at 64 nodes. Unity only
 				// reports this natively once enough bodies in the island are enabled
@@ -508,31 +559,15 @@ namespace SDFormat
 				// which model/root is at fault). Count island sizes up front so a bad
 				// import fails with a clear, actionable message instead.
 				var blocked = new HashSet<UE.ArticulationBody>();
+				foreach (var (root, count) in islandSizeByRoot)
 				{
-					var islandSizeByRoot = new Dictionary<UE.ArticulationBody, int>();
-					foreach (var body in articulationBodies)
+					if (count > MaxArticulationIslandSize)
 					{
-						var root = body;
-						UE.ArticulationBody parent;
-						while ((parent = FindParentArticulationBody(root)) != null)
-						{
-							root = parent;
-						}
-
-						islandSizeByRoot.TryGetValue(root, out var count);
-						islandSizeByRoot[root] = count + 1;
-					}
-
-					foreach (var (root, count) in islandSizeByRoot)
-					{
-						if (count > MaxArticulationIslandSize)
-						{
-							blocked.UnionWith(root.GetComponentsInChildren<UE.ArticulationBody>());
-							UE.Debug.LogError(
-								$"[SpecifyPose] ArticulationBody island rooted at '{root.name}' has {count} nodes, " +
-								$"exceeding Unity's {MaxArticulationIslandSize}-node PhysX articulation limit. " +
-								"Island disabled. Add a fixed-joint boundary or reduce the link count.");
-						}
+						blocked.UnionWith(root.GetComponentsInChildren<UE.ArticulationBody>());
+						UE.Debug.LogError(
+							$"[SpecifyPose] ArticulationBody island rooted at '{root.name}' has {count} nodes, " +
+							$"exceeding Unity's {MaxArticulationIslandSize}-node PhysX articulation limit. " +
+							"Island disabled. Add a fixed-joint boundary or reduce the link count.");
 					}
 				}
 
@@ -576,19 +611,11 @@ namespace SDFormat
 					}
 				}
 
-				// IgnoreSelfCollision() above registers Physics.IgnoreCollision pairs, which do not reach the PhysX 5
-				// backend: there only the links of one articulation never collide. A split-off island therefore
-				// joins the collision group of the articulation it was split from (needs enabled bodies).
-				if (pendingIslandSplits != null)
-				{
-					foreach (var (parentLink, childRoot, _) in pendingIslandSplits)
-					{
-						ShareIslandCollisionGroup(parentLink, childRoot);
-					}
-				}
+			}
 
-				// Refresh model and link helpers after joints, fixed-joint leaf AB drops,
-				// poses, island splits, and ArticulationBody enables are all finalized.
+			private static void RefreshImportedComponents(UE.GameObject rootObject,
+				IReadOnlyList<(UE.Transform parentLink, UE.Transform childRoot, string rootModelName)> pendingIslandSplits)
+			{
 				foreach (var modelHelper in rootObject.GetComponentsInChildren<Helper.Model>())
 				{
 					modelHelper.OnImportCompleted();
@@ -619,7 +646,6 @@ namespace SDFormat
 				foreach (var device in devices)
 				{
 					device.UpdatePose();
-					// UE.Debug.LogWarning($"{device.DeviceName} {device.GetPose()}");
 				}
 			}
 

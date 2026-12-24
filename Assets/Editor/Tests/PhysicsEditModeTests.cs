@@ -704,13 +704,8 @@ namespace CLOiSim.Tests.EditMode
 		[Test]
 		public void WorldIncludePlugin_OverridesDetachedHandsDespiteNestedFlag()
 		{
-			var instance = typeof(Main).GetField("_instance", BindingFlags.NonPublic | BindingFlags.Static);
-			var previous = instance.GetValue(null);
 			var world = Spawn("World", Vector3.zero);
-			var main = Spawn("main", Vector3.zero).AddComponent<Main>();
-			typeof(Main).GetField("_worldRoot", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(main, world);
-			instance.SetValue(null, main);
-			try
+			using (new LoadPipelineTestUtil.WorldScope(world, Spawn("main", Vector3.zero)))
 			{
 				var model = Spawn("robot", Vector3.zero);
 				model.transform.SetParent(world.transform);
@@ -727,10 +722,6 @@ namespace CLOiSim.Tests.EditMode
 					Assert.That(body.solverIterations, Is.EqualTo(30));
 					Assert.That(body.solverVelocityIterations, Is.EqualTo(15));
 				}
-			}
-			finally
-			{
-				instance.SetValue(null, previous);
 			}
 		}
 
@@ -789,12 +780,8 @@ namespace CLOiSim.Tests.EditMode
 		{
 			var variable = CLOiSimEnv.PhysXAutoIterations;
 			var previous = System.Environment.GetEnvironmentVariable(variable);
-			var instance = typeof(Main).GetField("_instance", BindingFlags.NonPublic | BindingFlags.Static);
-			var previousMain = instance.GetValue(null);
 			var world = Spawn("World", Vector3.zero);
-			var main = Spawn("main", Vector3.zero).AddComponent<Main>();
-			typeof(Main).GetField("_worldRoot", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(main, world);
-			instance.SetValue(null, main);
+			using var scope = new LoadPipelineTestUtil.WorldScope(world, Spawn("main", Vector3.zero));
 			try
 			{
 				System.Environment.SetEnvironmentVariable(variable, enabled);
@@ -812,7 +799,6 @@ namespace CLOiSim.Tests.EditMode
 			}
 			finally
 			{
-				instance.SetValue(null, previousMain);
 				System.Environment.SetEnvironmentVariable(variable, previous);
 			}
 		}
