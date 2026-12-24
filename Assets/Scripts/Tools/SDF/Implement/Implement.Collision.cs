@@ -172,6 +172,9 @@ namespace SDFormat
 			{
 				foreach (var meshFilter in meshFilters)
 				{
+					if (meshFilter == null)
+						continue;
+
 					var meshRenderer = meshFilter.GetComponent<UE.MeshRenderer>();
 					if (meshRenderer != null)
 					{

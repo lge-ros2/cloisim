@@ -43,6 +43,8 @@ namespace SDFormat
 			private IEnumerator AfterImportCollisionAsync(Collision collision, object targetObject)
 			{
 				var collisionObject = targetObject as UE.GameObject;
+				if (collisionObject == null)
+					yield break;
 
 				// Make collision region for Collision
 				if (collisionObject.CompareTag(TagNames.Collision))
@@ -66,6 +68,8 @@ namespace SDFormat
 					else
 					{
 						yield return geometryObject.MakeCollisionAsync();
+						if (collisionObject == null || geometryObject == null)
+							yield break;
 
 						if (geom != null && geom.Type == GeometryType.Plane)
 						{

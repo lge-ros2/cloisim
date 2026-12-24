@@ -604,6 +604,26 @@ namespace CLOiSim.Tests.EditMode
 		}
 
 		[Test]
+		public void MakeCollisionAsync_TargetDestroyedDuringDecomposition_SkipsRendererCleanup()
+		{
+			var model = Track(new GameObject("model"));
+			model.AddComponent<SDFormat.Helper.Model>().isStatic = false;
+			var go = Track(new GameObject("collision"));
+			go.transform.SetParent(model.transform);
+			var filter = go.AddComponent<MeshFilter>();
+			filter.sharedMesh = CreateConcaveTestMesh();
+			var pending = PauseDecomposition(filter.sharedMesh);
+			var outer = SDFormat.Implement.Collision.MakeCollisionAsync(go);
+			Assert.That(outer.MoveNext(), Is.True);
+			var inner = (IEnumerator)outer.Current;
+			Assert.That(inner.MoveNext(), Is.True);
+			UE.Object.DestroyImmediate(go);
+			pending.SetResult(Array.Empty<HullData>());
+			DrainEnumerator(inner);
+			Assert.That(outer.MoveNext(), Is.False);
+		}
+
+		[Test]
 		public void ApplyAsync_GameObjectDestroyedMidAwait_CompletesWithoutException()
 		{
 			var mesh = CreateConcaveTestMesh("DestroyedMidAwaitMesh");
@@ -672,18 +692,50 @@ namespace CLOiSim.Tests.EditMode
 			newer.SetResult(Array.Empty<HullData>());
 		}
 
+		private static HullData Tetrahedron(float width)
+		{
+			return new HullData
+			{
+				Vertices = new[] { Vector3.zero, Vector3.right * width, Vector3.up, Vector3.forward },
+				Triangles = new[] { 0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3 },
+				Volume = width / 6.0
+			};
+		}
+
+		[TestCase(true)]
+		[TestCase(false)]
+		public void ApplyAsync_ClearSeparatesOverlappingJobsRegardlessOfCompletionOrder(bool oldFirst)
+		{
+			var mesh = CreateConcaveTestMesh();
+			var a = Track(new GameObject("old")).AddComponent<MeshFilter>();
+			var b = Track(new GameObject("new")).AddComponent<MeshFilter>();
+			a.sharedMesh = b.sharedMesh = mesh;
+			var old = PauseDecomposition(mesh);
+			var first = VHACD.ApplyAsync(new[] { a });
+			Assert.That(first.MoveNext(), Is.True);
+			VHACD.ClearCache();
+			var next = PauseDecomposition(mesh);
+			var second = VHACD.ApplyAsync(new[] { b });
+			Assert.That(second.MoveNext(), Is.True);
+			old.SetResult(new[] { Tetrahedron(1) });
+			next.SetResult(new[] { Tetrahedron(2) });
+			DrainEnumerator(oldFirst ? first : second);
+			DrainEnumerator(oldFirst ? second : first);
+			var oldHull = Track(a.GetComponent<MeshCollider>().sharedMesh);
+			var newHull = Track(b.GetComponent<MeshCollider>().sharedMesh);
+			Assert.That(oldHull.bounds.size.x, Is.EqualTo(1f));
+			Assert.That(newHull.bounds.size.x, Is.EqualTo(2f));
+			var cache = (Dictionary<Mesh, List<Mesh>>)ResultCacheField.GetValue(null);
+			Assert.That(cache[mesh], Is.EqualTo(new[] { newHull }));
+		}
+
 		[Test]
 		public void ApplyAsync_MixedHullQuality_OnlyCachesCookableHulls()
 		{
 			var filter = Track(new GameObject("mixed")).AddComponent<MeshFilter>();
 			filter.sharedMesh = CreateConcaveTestMesh();
 			var pending = PauseDecomposition(filter.sharedMesh);
-			var tetrahedron = new HullData
-			{
-				Vertices = new[] { Vector3.zero, Vector3.right, Vector3.up, Vector3.forward },
-				Triangles = new[] { 0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3 },
-				Volume = 1.0 / 6
-			};
+			var tetrahedron = Tetrahedron(1);
 			pending.SetResult(new[]
 			{
 				new HullData { Volume = -1 },

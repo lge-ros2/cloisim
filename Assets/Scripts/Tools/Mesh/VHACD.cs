@@ -22,6 +22,7 @@ public static class VHACD
 	// Many models share identical meshes (wheels, bolts, repeated parts) — caching avoids
 	// recomputing the same convex decomposition multiple times.
 	private static readonly Dictionary<Mesh, List<Mesh>> _resultCache = new();
+	private static int _cacheGeneration;
 
 	// In-flight decomposition tasks keyed by source Mesh (main-thread access only).
 	// Concurrent ApplyAsync() calls that need the same Mesh join the same task.
@@ -120,6 +121,7 @@ public static class VHACD
 
 	public static void ClearCache()
 	{
+		_cacheGeneration++;
 		_resultCache.Clear();
 		_inFlight.Clear();
 		_convexMeshes.Clear();
@@ -241,6 +243,7 @@ public static class VHACD
 			yield break;
 		}
 
+		var generation = _cacheGeneration;
 		var entries = new List<Entry>(meshFilters.Length);
 
 		try
@@ -355,7 +358,9 @@ public static class VHACD
 					continue;
 				}
 
-				if (!TryGetValidCachedHulls(mesh, out var colliderMeshes))
+				// A pre-clear job may finish its own colliders, but must not read or publish newer cache entries.
+				var currentGeneration = generation == _cacheGeneration;
+				if (!currentGeneration || !TryGetValidCachedHulls(mesh, out var colliderMeshes))
 				{
 					if (entry.Task == null)
 					{
@@ -399,7 +404,8 @@ public static class VHACD
 						meshFilter.gameObject.AddMeshCollider(mesh);
 						continue;
 					}
-					_resultCache[mesh] = colliderMeshes;
+					if (currentGeneration)
+						_resultCache[mesh] = colliderMeshes;
 				}
 
 				for (var index = 0; index < colliderMeshes.Count; index++)
