@@ -33,6 +33,107 @@ VisualElement#RightMenuVisualElement > Button:active {
     background-color: rgb(47, 47, 47);
 }
 
+.world-splash {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    display: none;
+    background-color: #060b12;
+    color: #f5f8ff;
+    transition: opacity 220ms ease-out;
+}
+
+.splash-art {
+    position: absolute;
+    width: 56%;
+    height: 96%;
+    top: 4%;
+    right: 1%;
+    background-size: contain;
+    background-repeat: no-repeat;
+    background-position: center;
+    transition: opacity 1200ms ease-in-out;
+}
+
+.splash-joints {
+    background-image: url("B7Joints.png");
+}
+
+.splash-surface {
+    background-image: url("B7Surface.png");
+    opacity: 0;
+}
+
+.show-surface .splash-joints, .world-splash.finished {
+    opacity: 0;
+}
+
+.show-surface .splash-surface {
+    opacity: 1;
+}
+
+.splash-copy {
+    position: absolute;
+    left: 9%;
+    top: 32%;
+    width: 33%;
+    max-width: 520px;
+    height: 60%;
+}
+
+.splash-wordmark {
+    background-image: url("CLOiSim.png");
+    background-size: contain;
+    background-position: left center;
+    background-repeat: no-repeat;
+    height: 24%;
+    width: 92%;
+}
+
+.splash-subtitle {
+    font-size: 21px;
+    color: #c9dae9;
+    margin-top: 4px;
+    white-space: normal;
+}
+
+.splash-track {
+    flex-direction: row;
+    margin: 12% 4px 12px 4px;
+    height: 3px;
+}
+
+.splash-track > VisualElement {
+    flex-grow: 1;
+    margin-right: 5px;
+    background-color: #304257;
+}
+
+.splash-track > .splash-prepare, .importing .splash-import, .starting-plugins .splash-plugins {
+    background-color: #74d9ff;
+}
+
+.splash-detail {
+    font-size: 16px;
+    color: #d0dfed;
+    white-space: normal;
+    overflow: hidden;
+    max-height: 36%;
+}
+
+.splash-footer {
+    position: absolute;
+    bottom: 4%;
+    left: 4%;
+    right: 4%;
+    flex-direction: row;
+    justify-content: space-between;
+    color: #9fb5c9;
+    font-size: 14px;
+}
+
 .loading-overlay {
     position: absolute;
     left: 0;

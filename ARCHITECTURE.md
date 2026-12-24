@@ -131,6 +131,7 @@ Concrete plugins include `LaserPlugin`, `CameraPlugin`, `RealSensePlugin`, `Segm
 ### Layer 5: UI and visualization — `UI/`
 
 - `UIController.cs` — Unity UI Toolkit-based HUD. Manages camera view switching (perspective/orthographic), prop spawning controls, scale factor, model import UI, and status/error messages
+- Standalone startup uses the CLOiSim wordmark. The first world load per session (including after world selection) crossfades a wireframe and a shaded render of a stylized CLOiD in `SimulationDisplay.uxml`. This artwork is independent of the simulation meshes. The three segments indicate preparation, import and plugin startup, not elapsed time. Completion dismisses the splash without waiting for the animation. Subsequent loads and resets use the compact overlay.
 - `InfoDisplay.cs` — On-screen FPS and real-time factor (RTF). The read-only RTF field shows elapsed simulation time divided by elapsed real time over roughly one second. `1.00` is real time; `--` appears until the first sample after startup or reset.
 - `Camera/CameraControl.cs` — Abstract base for fly-cam controls (WASD + mouse). Subclasses: `PerspectiveCameraControl`, `OrthographicCameraControl`
 - `FollowingTargetList.cs` — UI for following/tracking specific models

@@ -1104,7 +1104,7 @@ public class Main : MonoBehaviour
 
 		Debug.Log("Target World: " + _worldFilename);
 		_loadingCursor?.Activate();
-		_uiController?.ShowLoadingOverlay("Loading world...", $"Preparing '{_worldFilename}'");
+		_uiController?.ShowWorldLoading($"Preparing '{_worldFilename}'");
 		yield return null;
 
 		if (_sdfRoot.DoParse(out var world, out _loadedWorldFilePath, _worldFilename))
@@ -1201,7 +1201,7 @@ public class Main : MonoBehaviour
 	{
 		var message = $"Starting plugins... ({started}/{total})";
 		_uiController?.SetInfoMessage(message);
-		_uiController?.UpdateLoadingOverlay(message);
+		_uiController?.ShowPluginProgress(message);
 	}
 
 	private IEnumerator WaitForAllPlugins(string targetDescription, GameObject importedRoot)
@@ -1218,6 +1218,8 @@ public class Main : MonoBehaviour
 		{
 			OnAllPluginsStarted();
 		}
+		if (!_pluginAllStarted && importedRoot == _worldRoot)
+			OnPluginProgressChanged(_pluginStartTracker.StartedCount, _pluginStartTracker.TotalCount);
 
 		LoadLog.BeginCapture();
 		try

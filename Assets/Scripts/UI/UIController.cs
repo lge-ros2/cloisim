@@ -29,6 +29,10 @@ public class UIController : MonoBehaviour
 	private string _lastStatusText = string.Empty;
 	private Color _lastStatusColor = Color.clear;
 	private VisualElement _loadingOverlay = null;
+	private VisualElement _worldSplash;
+	private Label _splashDetail;
+	private bool _showingSplash;
+	private static bool _splashShown;
 	private Label _loadingTitle = null;
 	private Label _loadingDetail = null;
 	private string _loadingTitleBase = string.Empty;
@@ -68,6 +72,12 @@ public class UIController : MonoBehaviour
 		_uiDocument = GetComponent<UIDocument>();
 		_rootVisualElement = _uiDocument.rootVisualElement;
 		_cameraKeyOverlay = new CameraKeyOverlay(_rootVisualElement);
+		_loadingOverlay = _rootVisualElement.Q("LoadingOverlay");
+		_loadingTitle = _rootVisualElement.Q<Label>("LoadingTitle");
+		_loadingDetail = _rootVisualElement.Q<Label>("LoadingDetail");
+		_worldSplash = _rootVisualElement.Q("WorldSplash");
+		_splashDetail = _worldSplash.Q<Label>("SplashDetail");
+		HideLoadingOverlay();
 	}
 
 	// Start is called before the first frame update
@@ -104,11 +114,6 @@ public class UIController : MonoBehaviour
 		// Re-apply any message set before this Start() (e.g. from Main.Awake) instead of wiping it.
 		_statusMessage = _rootVisualElement.Q<Label>("StatusMessage");
 		ApplyStatusMessage(_lastStatusText, _lastStatusColor);
-
-		_loadingOverlay = _rootVisualElement.Q<VisualElement>("LoadingOverlay");
-		_loadingTitle = _rootVisualElement.Q<Label>("LoadingTitle");
-		_loadingDetail = _rootVisualElement.Q<Label>("LoadingDetail");
-		HideLoadingOverlay();
 
 		_buttonHelp = _rootVisualElement.Q<Button>("Help");
 		_buttonHelp.clickable.clicked += () => ShowHelp();
@@ -433,6 +438,30 @@ public class UIController : MonoBehaviour
 		ApplyStatusMessage(message, color);
 	}
 
+	[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+	private static void ResetSplash()
+	{
+		_splashShown = false;
+	}
+
+	public void ShowWorldLoading(string detail)
+	{
+		if (_splashShown)
+		{
+			ShowLoadingOverlay("Loading world...", detail);
+			return;
+		}
+
+		_splashShown = true;
+		var backend = Physics.GetCurrentIntegrationInfo();
+		_worldSplash.Q<Label>("SplashVersion").text =
+			$"{(backend.isFallback ? "Fallback" : backend.name)}   /   v{Application.version}";
+		_splashDetail.text = detail;
+		_showingSplash = true;
+		_worldSplash.style.display = DisplayStyle.Flex;
+		_worldSplash.schedule.Execute(() => _worldSplash.AddToClassList("show-surface")).StartingIn(350);
+	}
+
 	public void ShowLoadingOverlay(in string title, in string detail)
 	{
 		if (_loadingOverlay == null)
@@ -452,14 +481,33 @@ public class UIController : MonoBehaviour
 
 	public void UpdateLoadingOverlay(in string detail)
 	{
+		if (_showingSplash)
+		{
+			_worldSplash.AddToClassList("importing");
+			_splashDetail.text = detail;
+			return;
+		}
 		if (_loadingDetail != null)
 		{
 			_loadingDetail.text = detail;
 		}
 	}
 
+	public void ShowPluginProgress(string detail)
+	{
+		if (_showingSplash)
+			_worldSplash.AddToClassList("starting-plugins");
+		UpdateLoadingOverlay(detail);
+	}
+
 	public void HideLoadingOverlay()
 	{
+		if (_showingSplash)
+		{
+			_showingSplash = false;
+			_worldSplash.AddToClassList("finished");
+			_worldSplash.schedule.Execute(() => _worldSplash.style.display = DisplayStyle.None).StartingIn(230);
+		}
 		if (_loadingOverlay != null)
 		{
 			_loadingOverlay.style.display = DisplayStyle.None;
