@@ -698,6 +698,36 @@ namespace CLOiSim.Tests.EditMode
 		}
 
 		[Test]
+		public void Benchmark_NestedIslandsFollowParentFirstAndExcludeOtherRobots()
+		{
+			var model = CreateModel();
+			var trunk = AddBranch(model.transform, 55);
+			var arm = AddBranch(trunk.transform, 50);
+			var hand = AddBranch(arm.transform, 20);
+			trunk.name = "z_trunk";
+			arm.name = "a_arm";
+			arm.transform.localPosition = Vector3.right;
+			hand.transform.localPosition = Vector3.up;
+			var other = AddBranch(_worldRoot.transform, 1);
+			var unrelated = AddBranch(_worldRoot.transform, 1);
+			unrelated.gameObject.AddComponent<Helper.KinematicIslandFollower>()
+				.Initialize(other.transform, Vector3.zero, Quaternion.identity);
+
+			SDFormat.Import.Util.SpecifyPose(model.gameObject, islandCandidates:
+				new Dictionary<ArticulationBody, Transform> { [arm] = trunk.transform, [hand] = arm.transform });
+			TrackDetachedContainer(model, arm.transform);
+			var followers = PhysicsBenchmark.CollectIslandFollowers(trunk.transform);
+			Assert.That(followers.Select(f => f.transform), Is.EqualTo(new[] { arm.transform, hand.transform }));
+			trunk.TeleportRoot(Vector3.forward, Quaternion.Euler(0, 90, 0));
+			foreach (var follower in followers)
+			{
+				follower.Follow();
+			}
+			var expected = trunk.transform.TransformPoint(Vector3.right + Vector3.up);
+			Assert.That(Vector3.Distance(hand.transform.position, expected), Is.LessThan(1e-5f));
+		}
+
+		[Test]
 		public void SpecifyPose_AutomaticSplitPreservesWorldPoseAndFollowsAfterReset()
 		{
 			var model = CreateModel();
@@ -740,6 +770,23 @@ namespace CLOiSim.Tests.EditMode
 				onCreatedRoot(Root);
 				yield break;
 			}
+		}
+
+		[Test]
+		public void StartModel_AddingAnotherRobotPreservesExistingIslandLookupAndRemoval()
+		{
+			var owner = CreateModel();
+			var hand = AddBranch(_worldRoot.transform, 2);
+			Helper.DetachedIslandUtil.RegisterDetachedSubtree(owner.transform, hand.transform);
+			var loader = new JointLoader { Root = new GameObject("second") };
+			loader.Root.transform.SetParent(_worldRoot.transform);
+			LoadPipelineTestUtil.Drive(loader.Start(new SDFormat.Model { Name = "second" }));
+			var owned = Helper.DetachedIslandUtil.GetComponentsInChildrenIncludingOwnedDetachedIslands
+				<ArticulationBody>(owner.transform);
+			Assert.That(owned, Is.EquivalentTo(hand.GetComponentsInChildren<ArticulationBody>()));
+			var removed = new List<Transform>();
+			Helper.DetachedIslandUtil.TakeOwnedDetachedSubtrees(owner.transform, removed);
+			Assert.That(removed, Is.EqualTo(new[] { hand.transform }));
 		}
 
 		[TestCase(true)]

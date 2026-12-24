@@ -328,8 +328,7 @@ namespace SDFormat
 				_gripperObjectList.Clear();
 				_islandCandidates.Clear();
 				_pendingContacts.Clear();
-				Helper.DetachedIslandUtil.ClearDetachedSubtrees();
-
+				// Adding a model must preserve detached islands owned by other live models.
 				object modelObject = null;
 				yield return ImportModel(model, onCreatedRoot: obj => modelObject = obj);
 

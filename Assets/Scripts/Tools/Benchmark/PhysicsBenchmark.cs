@@ -20,6 +20,7 @@ using UnityEngine;
 using Debug = UnityEngine.Debug;
 using Stopwatch = System.Diagnostics.Stopwatch;
 using messages = cloisim.msgs;
+using IslandFollower = SDFormat.Helper.KinematicIslandFollower;
 
 // Physics benchmark of articulated robots loaded through the normal world pipeline.
 // Inactive unless the process is started with "-physicsBenchmark <outputDir>" (see scripts/run-physics-benchmark.sh).
@@ -320,6 +321,25 @@ public class PhysicsBenchmark : MonoBehaviour
 
 	// ---- robots ----
 
+	public static List<IslandFollower> CollectIslandFollowers(Transform root)
+	{
+		var pending = FindObjectsByType<IslandFollower>()
+			.Where(f => f.ParentLink != null).OrderBy(f => f.ParentLink.name, StringComparer.Ordinal).ToList();
+		var followers = new List<IslandFollower>();
+		// Detached children are no longer descendants of the robot. Visit their mounts parent-first.
+		for (var i = -1; i < followers.Count && pending.Count > 0; ++i)
+		{
+			var parent = i < 0 ? root : followers[i].transform;
+			foreach (var follower in pending)
+			{
+				if (follower.ParentLink.IsChildOf(parent))
+					followers.Add(follower);
+			}
+			pending.RemoveAll(f => f.ParentLink.IsChildOf(parent));
+		}
+		return followers;
+	}
+
 	private void CollectRobots(string prefix)
 	{
 		foreach (var model in FindObjectsByType<SDFormat.Helper.Model>().OrderBy(m => m.name, StringComparer.Ordinal))
@@ -395,8 +415,7 @@ public class PhysicsBenchmark : MonoBehaviour
 				}
 			}
 			robot.stanceRotation = robot.rootRotation0;
-			robot.followers.AddRange(FindObjectsByType<SDFormat.Helper.KinematicIslandFollower>()
-				.Where(f => f.ParentLink != null && f.ParentLink.IsChildOf(root.transform)).OrderBy(f => f.ParentLink.name, StringComparer.Ordinal));
+			robot.followers.AddRange(CollectIslandFollowers(root.transform));
 			if (HasArg("-benchNoIslandCollision"))
 			{
 				foreach (var collider in robot.followers.SelectMany(f => f.GetComponentsInChildren<Collider>()))
@@ -507,13 +526,10 @@ public class PhysicsBenchmark : MonoBehaviour
 		var inverse = Quaternion.Inverse(rootPose.rotation);
 		foreach (var follower in robot.followers)
 		{
-			var parent = follower.ParentLink;
+			follower.Follow();
 			var island = follower.GetComponent<ArticulationBody>();
-			// where Follow() would put the island root for this stance (it keeps a fixed offset to its parent link)
-			var offset = follower.LocalOffset;
-			var position = parent.TransformPoint(offset.position);
-			var rotation = parent.rotation * offset.rotation;
-			shape.islands.Add((island, inverse * (position - rootPose.position), inverse * rotation));
+			shape.islands.Add((island, inverse * (island.transform.position - rootPose.position),
+				inverse * island.transform.rotation));
 		}
 		robot.stanceShapes[robot.stancePitch] = shape;
 		return shape;
