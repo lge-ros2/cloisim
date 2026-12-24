@@ -740,6 +740,11 @@ namespace CLOiSim.Tests.EditMode
 		[TestCase(null, "<min_depth>0.001</min_depth>", false)]
 		[TestCase(null, "<kd>30</kd>", false)]
 		[TestCase(null, "<kp>500</kp><kd>-1</kd>", false)]
+		[TestCase(null, "<kp>0</kp>", false)]
+		[TestCase(null, "<kp>-500</kp>", false)]
+		[TestCase(null, "<kp>1e40</kp>", false)]
+		[TestCase(null, "<kp>500</kp><kd>1e40</kd>", false)]
+		[TestCase(null, "<kp>500</kp><kd>0</kd>", true)]
 		public void CompliantContact_OnlySoftensExplicitShape(string flag, string xml, bool soft)
 		{
 			var key = CLOiSimEnv.PhysXCompliantContact;
@@ -848,6 +853,11 @@ namespace CLOiSim.Tests.EditMode
 		[TestCase("<max_step_size>0.002</max_step_size>", 5)]
 		[TestCase("<max_step_size>0.001</max_step_size>", 10)]
 		[TestCase("<max_step_size>0.004</max_step_size>", 3)]
+		[TestCase("<max_step_size>0</max_step_size>", 1)]
+		[TestCase("<max_step_size>-0.001</max_step_size>", 1)]
+		[TestCase("<max_step_size>1e40</max_step_size>", 1)]
+		[TestCase("<max_step_size>0.1</max_step_size>", 1)]
+		[TestCase("<max_step_size>0.00001</max_step_size>", 64)]
 		public void WorldStep_HoldsForceAndAppliesImpulseOnce(string element, int steps)
 		{
 			var root = new SDFormat.Root();
@@ -864,6 +874,85 @@ namespace CLOiSim.Tests.EditMode
 			Assert.That(body.linearVelocity.y, Is.EqualTo(1f).Within(1e-5f));
 			_physics.Simulate(0.01f);
 			Assert.That(body.linearVelocity.x, Is.EqualTo(1f).Within(1e-5f));
+			Assert.That(body.linearVelocity.y, Is.EqualTo(1f).Within(1e-5f));
+		}
+
+		[TestCase(false)]
+		[TestCase(true)]
+		public void WorldStep_DisabledFirstArticulationDoesNotBlockSceneConfiguration(bool hasLiveSibling)
+		{
+			var root = new SDFormat.Root();
+			root.LoadSdfString("<sdf version='1.12'><world name='w'><physics name='p' type='ode'>" +
+				"<max_step_size>0.005</max_step_size></physics></world></sdf>");
+			var world = Spawn("world", Vector3.zero);
+			var disabled = Spawn("disabled", Vector3.zero);
+			disabled.transform.SetParent(world.transform);
+			disabled.AddComponent<ArticulationBody>().enabled = false;
+			var body = Spawn("probe", Vector3.zero).AddComponent<Rigidbody>();
+			if (hasLiveSibling)
+			{
+				body.transform.SetParent(world.transform);
+			}
+			body.useGravity = false;
+			body.linearDamping = 0;
+			Physics.SyncTransforms();
+			var rootCount = _scene.rootCount;
+			Assert.That(SDFormat.Import.Loader.ApplyWorldStep(root.Worlds[0], world), Is.EqualTo(0.005f));
+			Assert.That(_scene.rootCount, Is.EqualTo(rootCount), "The temporary scene lookup actor must be removed.");
+			body.AddForce(Vector3.right * 100);
+			_physics.Simulate(0.01f);
+			Assert.That(body.position.x, Is.EqualTo(0.0075f).Within(1e-5f));
+		}
+
+		[TestCase(float.NaN)]
+		[TestCase(float.PositiveInfinity)]
+		[TestCase(-0.001f)]
+		public void InvalidSceneStep_DoesNotReplacePreviousNativeStep(float invalid)
+		{
+			var body = Spawn("probe", Vector3.zero).AddComponent<Rigidbody>();
+			body.useGravity = false;
+			body.linearDamping = 0;
+			Assert.That(PhysX5Native.SetSceneMaxStepSize(body, 0.002f), Is.EqualTo(PhysX5Native.Result.Ok));
+			Assert.That(PhysX5Native.SetSceneMaxStepSize(body, invalid), Is.EqualTo(PhysX5Native.Result.InvalidArgument));
+			body.AddForce(Vector3.right * 100);
+			_physics.Simulate(0.01f);
+			Assert.That(body.position.x, Is.EqualTo(0.006f).Within(1e-5f));
+		}
+
+		[TestCase(float.NaN, 1f)]
+		[TestCase(float.PositiveInfinity, 1f)]
+		[TestCase(0f, 1f)]
+		[TestCase(500f, float.NaN)]
+		[TestCase(500f, float.PositiveInfinity)]
+		[TestCase(500f, -1f)]
+		public void InvalidCompliance_DoesNotReplaceExistingShapeOverride(float kp, float kd)
+		{
+			var floor = Spawn("floor", Vector3.down * 0.5f).AddComponent<BoxCollider>();
+			floor.size = new Vector3(10, 1, 10);
+			var wheel = Spawn("wheel", Vector3.up * 0.5f);
+			var shape = wheel.AddComponent<SphereCollider>();
+			var body = wheel.AddComponent<Rigidbody>();
+			Physics.SyncTransforms();
+			Assert.That(PhysX5Native.SetCompliantContact(shape, 500, 30), Is.EqualTo(PhysX5Native.Result.Ok));
+			Assert.That(PhysX5Native.SetCompliantContact(shape, kp, kd), Is.EqualTo(PhysX5Native.Result.InvalidArgument));
+			for (var i = 0; i < 100; ++i)
+			{
+				_physics.Simulate(0.001f);
+			}
+			Assert.That(body.position.y, Is.InRange(0.46f, 0.495f));
+		}
+
+		[Test]
+		public void CompliantContact_DisabledShapeCannotBeConfiguredUntilReenabled()
+		{
+			var shape = Spawn("shape", Vector3.zero).AddComponent<BoxCollider>();
+			shape.enabled = false;
+			_physics.Simulate(0.01f);
+			Assert.That(PhysX5Native.FindObject(shape), Is.EqualTo(PhysX5Native.ObjectKind.None));
+			Assert.That(PhysX5Native.SetCompliantContact(shape, 500, 30), Is.EqualTo(PhysX5Native.Result.NotFound));
+			shape.enabled = true;
+			_physics.Simulate(0.01f);
+			Assert.That(PhysX5Native.SetCompliantContact(shape, 500, 30), Is.EqualTo(PhysX5Native.Result.Ok));
 		}
 
 		[Test]
@@ -992,8 +1081,9 @@ namespace CLOiSim.Tests.EditMode
 		[Test]
 		public void SideChannel_VersionAndInvalidArgumentContracts()
 		{
-			Assert.That(PhysX5Native.Version, Is.GreaterThanOrEqualTo(3u),
-				"CLOiSim relies on ShareCollisionGroup (v2) and SolverResidual (v3)");
+			Assert.That(PhysX5Native.Version, Is.GreaterThanOrEqualTo(5u),
+				"CLOiSim relies on scene substeps (v4) and compliant contact (v5)");
+			Assert.That(PhysX5Native.SetCompliantContact(null, 500, 30), Is.EqualTo(PhysX5Native.Result.InvalidArgument));
 			Assert.That(PhysX5Native.EntityIdOf(null), Is.EqualTo(0UL));
 			Assert.That(PhysX5Native.FindObject(null), Is.EqualTo(PhysX5Native.ObjectKind.None));
 
