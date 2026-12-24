@@ -182,7 +182,7 @@ Unity 6.7 lets the GameObject physics engine (`Rigidbody`, `ArticulationBody`, `
 
 After joint assembly and fixed-leaf reduction, the importer counts `ArticulationBody` nodes per connected root, including the root. Up to 64 nodes stay physically coupled. Above that PhysX limit, only SDF fixed joints are eligible for separation. Within each oversized branch, mounts at equal articulation depth with matching joint-type trees are treated together, regardless of names or child order. This preserves structural symmetry, not necessarily geometric symmetry. The importer fits nested branches first and prefers the smallest group that frees enough nodes, otherwise the largest available group. Detached islands follow their parent kinematically and do not transmit reaction forces back to it. If no valid split exists, the importer logs an error and leaves that articulation disabled.
 
-Loading another model preserves the detached islands of existing models. Model deletion removes its own registrations; loading a world clears the registry. The physics benchmark discovers nested islands through their parent links and updates them parent-first during stance capture and simulation.
+Loading another model preserves the detached islands of existing models. Model deletion removes its own registrations; loading a world clears the registry. The physics benchmark discovers nested islands through their parent links and updates them parent-first during stance capture and simulation. Before each scenario it overrides and checks the solver iterations on the robot root and all its detached island roots, regardless of import settings.
 
 | Backend | Where it comes from | `m_CurrentBackendId` |
 |---|---|---|

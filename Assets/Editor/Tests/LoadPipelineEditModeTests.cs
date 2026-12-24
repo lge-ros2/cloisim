@@ -718,6 +718,33 @@ namespace CLOiSim.Tests.EditMode
 		}
 
 		[Test]
+		public void Benchmark_IterationsOverrideNestedIslandsOnlyForSelectedRobot()
+		{
+			var root = AddBranch(_worldRoot.transform, 1);
+			var arm = AddBranch(_worldRoot.transform, 1);
+			var hand = AddBranch(_worldRoot.transform, 1);
+			var other = AddBranch(_worldRoot.transform, 1);
+			var unrelated = AddBranch(_worldRoot.transform, 1);
+			foreach (var body in new[] { root, arm, hand, other, unrelated })
+				body.enabled = true;
+			arm.gameObject.AddComponent<Helper.KinematicIslandFollower>()
+				.Initialize(root.transform, Vector3.zero, Quaternion.identity);
+			hand.gameObject.AddComponent<Helper.KinematicIslandFollower>()
+				.Initialize(arm.transform, Vector3.zero, Quaternion.identity);
+			unrelated.gameObject.AddComponent<Helper.KinematicIslandFollower>()
+				.Initialize(other.transform, Vector3.zero, Quaternion.identity);
+			var previous = (unrelated.solverIterations, unrelated.solverVelocityIterations);
+			var followers = PhysicsBenchmark.CollectIslandFollowers(root.transform);
+			foreach (var (position, velocity) in new[] { (2, 1), (7, 3) })
+			{
+				PhysicsBenchmark.SetIterations(root, followers, position, velocity);
+				foreach (var body in new[] { root, arm, hand })
+					Assert.That((body.solverIterations, body.solverVelocityIterations), Is.EqualTo((position, velocity)));
+				Assert.That((unrelated.solverIterations, unrelated.solverVelocityIterations), Is.EqualTo(previous));
+			}
+		}
+
+		[Test]
 		public void Benchmark_NestedIslandsFollowParentFirstAndExcludeOtherRobots()
 		{
 			var model = CreateModel();

@@ -629,10 +629,21 @@ public class PhysicsBenchmark : MonoBehaviour
 		return (offset / robot.footColliders.Count, normal.normalized);
 	}
 
-	private static void SetIterations(Robot robot, int positionIterations, int velocityIterations)
+	public static void SetIterations(ArticulationBody root, IReadOnlyList<IslandFollower> followers,
+		int positionIterations, int velocityIterations)
 	{
-		robot.root.solverIterations = positionIterations;
-		robot.root.solverVelocityIterations = velocityIterations;
+		void Apply(ArticulationBody body)
+		{
+			body.solverIterations = positionIterations;
+			body.solverVelocityIterations = velocityIterations;
+			if (body.solverIterations != positionIterations || body.solverVelocityIterations != velocityIterations)
+				throw new InvalidOperationException($"Iteration override rejected by '{body.name}': " +
+					$"requested {positionIterations}/{velocityIterations}, got {body.solverIterations}/{body.solverVelocityIterations}");
+		}
+
+		Apply(root);
+		foreach (var follower in followers)
+			Apply(follower.GetComponent<ArticulationBody>());
 	}
 
 	private static float JointTargetRad(Joint joint)
@@ -699,6 +710,7 @@ public class PhysicsBenchmark : MonoBehaviour
 			foreach (var robot in _robots)
 			{
 				(robot.stancePitch, robot.stanceRotation) = config.scenario == "stand_centered" ? CenteredStance(robot) : (0f, robot.rootRotation0);
+				SetIterations(robot.root, robot.followers, config.positionIterations, config.velocityIterations);
 			}
 			row.Set("stance_pitch_rad", _robots[0].stancePitch);
 			switch (config.scenario)
@@ -823,13 +835,6 @@ public class PhysicsBenchmark : MonoBehaviour
 			Pose = new messages.Vector3d(),
 			Twist = new messages.Twist { Linear = new messages.Vector3d(), Angular = new messages.Vector3d() }
 		};
-		SetIterations(robot, config.positionIterations, config.velocityIterations);
-		foreach (var follower in robot.followers)
-		{
-			var island = follower.GetComponent<ArticulationBody>();
-			island.solverIterations = config.positionIterations;
-			island.solverVelocityIterations = config.velocityIterations;
-		}
 		ResetAll(0.002f, false, config.dt);
 		drive.Reset();
 		var pose = robot.root.transform;
@@ -892,10 +897,6 @@ public class PhysicsBenchmark : MonoBehaviour
 
 	private void RunStand(RunConfig config, Row row, float seconds)
 	{
-		foreach (var robot in _robots)
-		{
-			SetIterations(robot, config.positionIterations, config.velocityIterations);
-		}
 		ResetAll(0.002f, false, config.dt);
 		var steps = Mathf.RoundToInt(seconds / config.dt);
 		var settleSteps = Mathf.RoundToInt(1f / config.dt);
@@ -988,10 +989,6 @@ public class PhysicsBenchmark : MonoBehaviour
 
 	private void RunDrop(RunConfig config, Row row)
 	{
-		foreach (var robot in _robots)
-		{
-			SetIterations(robot, config.positionIterations, config.velocityIterations);
-		}
 		ResetAll(0.05f, false, config.dt);
 		var steps = Mathf.RoundToInt(2f / config.dt);
 		var heights0 = _robots.Select(r => r.pelvisHeight0).ToArray();
@@ -1039,10 +1036,6 @@ public class PhysicsBenchmark : MonoBehaviour
 	private void RunHangStep(RunConfig config, Row row)
 	{
 		var knees = new List<(Joint joint, float target)>();
-		foreach (var robot in _robots)
-		{
-			SetIterations(robot, config.positionIterations, config.velocityIterations);
-		}
 		ResetAll(0.3f, true, config.dt);
 		foreach (var robot in _robots)
 		{
