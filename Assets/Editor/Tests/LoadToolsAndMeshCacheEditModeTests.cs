@@ -453,6 +453,10 @@ namespace CLOiSim.Tests.EditMode
 			typeof(VHACD).GetField("_inFlight", BindingFlags.Static | BindingFlags.NonPublic);
 		private static readonly FieldInfo ConvexMeshesField =
 			typeof(VHACD).GetField("_convexMeshes", BindingFlags.Static | BindingFlags.NonPublic);
+		private static Dictionary<Mesh, List<Mesh>> ResultCache =>
+			(Dictionary<Mesh, List<Mesh>>)ResultCacheField.GetValue(null);
+		private static Dictionary<Mesh, Task<HullData[]>> InFlight =>
+			(Dictionary<Mesh, Task<HullData[]>>)InFlightField.GetValue(null);
 
 		private readonly List<UE.Object> _createdObjects = new();
 		private VhacdParameters _savedParams;
@@ -590,7 +594,7 @@ namespace CLOiSim.Tests.EditMode
 
 		private static TaskCompletionSource<HullData[]> PauseDecomposition(Mesh mesh)
 		{
-			var inFlight = (Dictionary<Mesh, Task<HullData[]>>)InFlightField.GetValue(null);
+			var inFlight = InFlight;
 			var tcs = new TaskCompletionSource<HullData[]>();
 			inFlight[mesh] = tcs.Task;
 
@@ -670,7 +674,7 @@ namespace CLOiSim.Tests.EditMode
 			var waiting = Track(new GameObject("waiting")).AddComponent<MeshFilter>();
 			cached.sharedMesh = CreateConcaveTestMesh();
 			waiting.sharedMesh = CreateConcaveTestMesh();
-			var cache = (Dictionary<Mesh, List<Mesh>>)ResultCacheField.GetValue(null);
+			var cache = ResultCache;
 			cache[cached.sharedMesh] = new List<Mesh> { Track(new Mesh()) };
 			var pending = PauseDecomposition(waiting.sharedMesh);
 			var routine = VHACD.ApplyAsync(new[] { cached, waiting });
@@ -687,7 +691,7 @@ namespace CLOiSim.Tests.EditMode
 				Assert.That(collider.sharedMesh, Is.SameAs(filter.sharedMesh));
 				Assert.That(collider.convex, Is.False);
 			}
-			var inFlight = (Dictionary<Mesh, Task<HullData[]>>)InFlightField.GetValue(null);
+			var inFlight = InFlight;
 			Assert.That(inFlight[waiting.sharedMesh], Is.SameAs(newer.Task));
 			newer.SetResult(Array.Empty<HullData>());
 		}
@@ -725,7 +729,7 @@ namespace CLOiSim.Tests.EditMode
 			var newHull = Track(b.GetComponent<MeshCollider>().sharedMesh);
 			Assert.That(oldHull.bounds.size.x, Is.EqualTo(1f));
 			Assert.That(newHull.bounds.size.x, Is.EqualTo(2f));
-			var cache = (Dictionary<Mesh, List<Mesh>>)ResultCacheField.GetValue(null);
+			var cache = ResultCache;
 			Assert.That(cache[mesh], Is.EqualTo(new[] { newHull }));
 		}
 
@@ -748,7 +752,7 @@ namespace CLOiSim.Tests.EditMode
 			var hull = Track(colliders[0].sharedMesh);
 			Assert.That(colliders[0].convex, Is.True);
 			Assert.That(hull.vertices, Is.EqualTo(tetrahedron.Vertices));
-			var cache = (Dictionary<Mesh, List<Mesh>>)ResultCacheField.GetValue(null);
+			var cache = ResultCache;
 			Assert.That(cache[filter.sharedMesh], Is.EqualTo(new[] { hull }));
 		}
 
@@ -765,7 +769,7 @@ namespace CLOiSim.Tests.EditMode
 			var firstColliders = go1.GetComponents<MeshCollider>();
 			Assert.Greater(firstColliders.Length, 0, "Expected convex hull colliders on first run.");
 
-			var resultCache = (Dictionary<Mesh, List<Mesh>>)ResultCacheField.GetValue(null);
+			var resultCache = ResultCache;
 			Assert.IsTrue(resultCache.TryGetValue(mesh, out var cachedHulls), "Expected mesh hulls to be cached.");
 			Assert.Greater(cachedHulls.Count, 0);
 
@@ -790,8 +794,8 @@ namespace CLOiSim.Tests.EditMode
 		[Test]
 		public void ClearCache_ClearsResultCacheInFlightAndConvexMeshes()
 		{
-			var resultCache = (Dictionary<Mesh, List<Mesh>>)ResultCacheField.GetValue(null);
-			var inFlight = (Dictionary<Mesh, Task<HullData[]>>)InFlightField.GetValue(null);
+			var resultCache = ResultCache;
+			var inFlight = InFlight;
 			var convexMeshes = (Dictionary<Mesh, bool>)ConvexMeshesField.GetValue(null);
 
 			var mesh = Track(new Mesh { name = "ClearCacheDummy" });
@@ -826,7 +830,7 @@ namespace CLOiSim.Tests.EditMode
 			routine.MoveNext();
 			(routine as IDisposable)?.Dispose();
 
-			var inFlight = (Dictionary<Mesh, Task<HullData[]>>)InFlightField.GetValue(null);
+			var inFlight = InFlight;
 			Assert.IsFalse(inFlight.ContainsKey(mesh), "Disposing ApplyAsync mid-await must clean up owned _inFlight entry.");
 		}
 	}
